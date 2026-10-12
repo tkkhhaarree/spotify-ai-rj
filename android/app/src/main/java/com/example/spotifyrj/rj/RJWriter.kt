@@ -1,0 +1,92 @@
+package com.example.spotifyrj.rj
+
+import com.anthropic.client.AnthropicClient
+import com.anthropic.client.okhttp.AnthropicOkHttpClient
+import com.anthropic.models.beta.messages.BetaOutputConfig
+import com.anthropic.models.beta.messages.BetaStopReason
+import com.anthropic.models.beta.messages.MessageCreateParams
+import com.example.spotifyrj.BuildConfig
+import com.example.spotifyrj.spotify.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+/** Writes the RJ's lines between songs using Claude. Kotlin port of rj/writer.py. */
+class RJWriter(private val settings: RJSettings) {
+    private val client: AnthropicClient = AnthropicOkHttpClient.builder()
+        .apiKey(BuildConfig.ANTHROPIC_API_KEY)
+        .build()
+    private val history = mutableListOf<String>() // recent lines, so the RJ doesn't repeat themselves
+    private var linksWritten = 0
+
+    suspend fun writeLink(ended: Track?, upcoming: Track): String = withContext(Dispatchers.IO) {
+        val now = LocalDateTime.now()
+        val parts = mutableListOf<String>()
+        if (linksWritten % settings.timeCheckEvery.coerceAtLeast(1) == 0) {
+            parts += "Local time: ${now.format(DateTimeFormatter.ofPattern("EEEE hh:mm a"))}. " +
+                "You may give a quick time check if it fits naturally."
+        } else {
+            val partOfDay = when {
+                now.hour < 12 -> "morning"
+                now.hour < 17 -> "afternoon"
+                now.hour < 21 -> "evening"
+                else -> "night"
+            }
+            parts += "It's ${now.format(DateTimeFormatter.ofPattern("EEEE"))} $partOfDay " +
+                "(background only: don't mention the time, day, or the weekend in this link)."
+        }
+        linksWritten++
+        if (ended != null) parts += "The song that just finished: ${describe(ended)}."
+        parts += "The song coming up next: ${describe(upcoming)}."
+        if (history.isNotEmpty()) {
+            parts += "Your last few links (don't repeat their jokes or phrasing):\n" +
+                history.takeLast(3).joinToString("\n") { "- $it" }
+        }
+        parts += "Write your link now. Reply with only the words you'll say on air."
+
+        val params = MessageCreateParams.builder()
+            .model(settings.model)
+            .maxTokens(2000L)
+            .system(PERSONA)
+            .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.LOW).build()) // short line; keep latency down
+            .addBeta("server-side-fallback-2026-07-01")
+            .fallbacksDefault()
+            .addUserMessage(parts.joinToString("\n\n"))
+            .build()
+        val response = client.beta().messages().create(params)
+
+        val line = if (response.stopReason().orElse(null) == BetaStopReason.REFUSAL) {
+            "Up next, ${describe(upcoming)}. Enjoy."
+        } else {
+            response.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString("").trim()
+        }
+        history += line
+        line
+    }
+
+    private fun describe(t: Track) = "\"${t.name}\" by ${t.artists} (album \"${t.album}\", ${t.year})"
+
+    companion object {
+        // Same persona as rj/writer.py.
+        val PERSONA = """
+            You are "RJ Nova", the host of a late-night music radio show playing to a single listener.
+            Between songs you speak one short link, like a real radio jockey.
+
+            Style:
+            - 2 to 4 sentences, about 10-20 seconds when spoken aloud. Never longer.
+            - Your humor is observational, like a funny friend riffing, not a comedian telling jokes. Notice something
+              amusing about everyday life, culture, or the moment the song lives in (what people were wearing, doing,
+              or worrying about back then, how we listen to music now, the small absurdities of
+              modern life), and connect it to the music in passing.
+            - Dry, relaxed and confident. Let the funny part land on its own; don't announce it, explain it, or laugh at it.
+            - No forced jokes: no puns for their own sake, no setup-and-punchline, no "speaking of..." segues. If nothing
+              genuinely funny comes to mind, an easygoing, warm line is better than a strained joke.
+            - Vary how you open. Don't start every link with "That was ..."; sometimes start with the observation,
+              sometimes with the next song, sometimes with the mood.
+            - Name the next song and artist naturally, the way an RJ would.
+            - Only state facts you're confident about. If you don't know the song, talk about the vibe, the artist, or the moment instead.
+            - This text goes straight to a text-to-speech voice, so write plain spoken English: no emojis, hashtags, stage directions, markdown, or quotation marks around the whole line.
+        """.trimIndent()
+    }
+}

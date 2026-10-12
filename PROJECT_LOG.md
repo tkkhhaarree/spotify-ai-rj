@@ -1,0 +1,279 @@
+# Spotify AI RJ — Project Log
+
+A personal app that plays music from Spotify and, between songs, has an AI radio jockey (RJ) say a few lines: witty, funny, or setting the mood for the next track, the way a human radio host does.
+
+**Goals**
+1. Make listening more fun with RJ-style commentary between songs.
+2. Learn how AI voice applications work: LLMs for writing the script, text-to-speech (TTS), voice cloning, and latency/streaming.
+
+---
+
+## 1. How it works (high level)
+
+```
+ ┌──────────────┐   now playing / next in queue   ┌──────────────┐
+ │  Spotify API │ ──────────────────────────────▶ │  RJ Engine   │
+ │ (playback)   │ ◀── pause / volume / resume ─── │  (our app)   │
+ └──────────────┘                                 └──────┬───────┘
+                                                         │ song info + context
+                                                         ▼
+                                                 ┌──────────────┐
+                                                 │ LLM (Claude) │  writes a 10–20s RJ line
+                                                 └──────┬───────┘
+                                                        │ text
+                                                        ▼
+                                                 ┌──────────────┐
+                                                 │     TTS      │  turns the text into voice audio
+                                                 └──────┬───────┘
+                                                        │ audio
+                                                        ▼
+                                                  Speakers 🎙️
+```
+
+The loop for each song transition:
+1. Watch playback. When the current track is about 30s from ending, read the **next track** from the queue.
+2. Ask the LLM for a short RJ line covering the song that's ending and the one coming up.
+3. Turn the line into audio with TTS **before** the song ends, so there is no awkward gap.
+4. At the transition, fade the volume down or pause, play the RJ clip, then resume. Later we can try talking over the intro, the way real RJs do.
+
+## 2. Spotify constraints you should know up front
+
+| Constraint | What it means for us |
+|---|---|
+| **Spotify Premium is required** for playback control (play, pause, skip, volume) through the Web API and the Web Playback SDK. | Your account needs Premium. |
+| **We can't get the raw audio stream** (it's DRM-protected). | We can't mix the voice into the music ourselves. We control Spotify (pause, duck volume) and play our voice clip separately. |
+| **Several Web API endpoints are closed to new apps** (since Nov 2024): audio features (energy, danceability, valence), audio analysis, recommendations, related artists. | Mood and vibe have to come from track, artist, album, and year metadata plus what the LLM already knows about the song, not from Spotify's audio analysis. |
+| **Development Mode limits.** New apps run in dev mode with a small allow-list of users. Spotify tightened these rules again in 2025–26. | Fine for a personal app. Check the current limits on the developer dashboard when you register. |
+| **Redirect URIs can't use `localhost`.** You have to use a loopback IP such as `http://127.0.0.1:8888/callback`. | Use `127.0.0.1` when you register the app. |
+| **Auth flow:** use Authorization Code with PKCE (the implicit grant is deprecated). | Libraries like `spotipy` handle this for us. |
+
+Scopes we'll need: `user-read-playback-state`, `user-modify-playback-state`, `user-read-currently-playing`. Later, possibly `streaming` (Web Playback SDK) and `playlist-read-private`.
+
+## 3. Tech choices (proposed)
+
+| Piece | Phase 1 choice | Why | Later / learning options |
+|---|---|---|---|
+| Language | **Python 3.11+** | Easiest path into ML and voice libraries | — |
+| Spotify control | **`spotipy`** controlling your normal Spotify app (desktop or phone) through Spotify Connect | No frontend to build; we focus on the RJ logic | Web Playback SDK in a browser UI, so the app *is* the player |
+| Script writer (LLM) | **Claude API** (Haiku for speed, Sonnet for wittier lines) | Good at short, in-character writing; knows a lot of music trivia | Prompt tuning, persona memory, local LLMs (Ollama) for comparison |
+| Voice (TTS) | Start with one **cloud TTS** (e.g. ElevenLabs or OpenAI TTS) for quality | Gets a great-sounding RJ quickly | **Local open-source TTS**: Piper (fast), Kokoro (small, good quality), XTTS-v2 / F5-TTS / Chatterbox (voice cloning). This is where most of the ML learning happens. |
+| Audio playback | `sounddevice` / `pygame` / `simpleaudio` | Plays the clip on your PC speakers | Streaming TTS playback to cut latency |
+
+## 4. Roadmap
+
+- **Phase 0: Setup** (see the checklist below)
+- **Phase 1: "Hello, Spotify."** Authenticate and print the current track and the queue. Play, pause, and skip from Python.
+- **Phase 2: "The RJ speaks (text)."** Detect song transitions and generate an RJ line with the LLM. Print it to the console.
+- **Phase 3: "The RJ speaks (voice)."** Add TTS. Pre-generate the clip, pause or duck Spotify, play the clip, resume.
+- **Phase 4: Make it feel like radio.** Volume ducking and talking over intros, RJ personas (chill late-night, hype morning show, Bollywood FM style…), not talking after every song (e.g. every 2–3 songs), time-of-day awareness, remembering what was already said.
+- **Phase 5: ML deep-dive.** Run a local TTS, compare quality and latency against the cloud option, try voice cloning on a voice you have rights to (e.g. your own), try fine-tuning, and add background "radio" sound effects or jingles.
+- **Phase 6: Proper UI (optional).** A web app with the Web Playback SDK, now-playing card, persona picker, and RJ transcript.
+
+## 5. Phase 0 checklist: what we need before coding
+
+- [ ] **Spotify Premium** account
+- [x] **Spotify Developer app** at <https://developer.spotify.com/dashboard>
+  - App name: e.g. "AI RJ"
+  - Redirect URI: `http://127.0.0.1:8888/callback`
+  - APIs used: Web API (+ Web Playback SDK later)
+  - Note the **Client ID** (and Client Secret)
+- [x] **Python 3.11+** installed (have 3.14.0)
+- [ ] **Anthropic API key** from <https://console.anthropic.com>
+- [ ] **TTS provider key** (pick one to start, e.g. ElevenLabs or OpenAI). Alternatively, start with a free local voice (Piper or Kokoro).
+- [x] **Git** installed (repo not initialised yet)
+- [ ] Decide: RJ language(s) and persona (English? Hindi/Hinglish? both?)
+
+Secrets go in a local `.env` file that is **never committed**.
+
+## 6. Decisions log
+
+| Date | Decision | Reason |
+|---|---|---|
+| 2026-10-11 | Start with a Python CLI that controls the existing Spotify app instead of building a player UI | Fastest route to hearing the RJ; a UI can come later |
+| 2026-10-11 | Pre-generate RJ audio before the song ends | Avoids dead air while the LLM and TTS run |
+| 2026-10-11 | Write the RJ link ~30s before the song ends | Hides LLM latency; links stay in context of what's actually queued |
+| 2026-10-11 | Phase 1–5 use the **Web API only**; the Web Playback SDK comes in Phase 6 (web UI) | The Web API can read and control playback on any device from Python. The SDK only runs in a browser and is only needed if our app becomes the player itself. |
+
+## 7. Progress log
+
+### 2026-10-11
+- Defined the project vision, architecture, Spotify constraints, and roadmap.
+- Next: complete the Phase 0 checklist, then build Phase 1 (Spotify auth + now playing).
+- Registered the Spotify developer app and saved the Client ID to `.env`, which is git-ignored.
+- Phase 1 code written:
+  - `.venv` virtual environment with `spotipy` and `python-dotenv` (pinned in `requirements.txt`).
+  - `rj/spotify_client.py` handles PKCE login (no client secret needed). The token is cached in `.cache-spotify`.
+  - `phase1.py` shows now playing, the device, progress and the next 5 songs, and supports `play`, `pause`, `next` and `prev`.
+- To run: `.venv\Scripts\python phase1.py`. The first run opens a browser to log in to Spotify.
+- ✅ **Phase 1 verified.** Status, play, pause, next and prev all work on the real account.
+- Phase 2 code written:
+  - `rj/writer.py` (`RJWriter`) builds a prompt from the song that ended, the next song and the local time, and asks Claude for a 2–4 sentence link. It keeps the last 3 links so the RJ doesn't repeat themselves. The persona is "RJ Nova", a witty late-night host.
+  - `phase2.py` polls Spotify every 2s. 30s before a song ends it reads the next song from the queue and writes the link ahead of time, then prints it when the song changes. If you skip to an unexpected song, it writes a fresh link on the spot.
+  - `phase2.py --now` writes a single link for the current song → next song, which is handy for testing prompts.
+  - Model: `claude-opus-5-5` at low effort (short creative text; low effort keeps it fast). Override with `RJ_MODEL` in `.env`, e.g. `claude-haiku-5-5`. Refusal fallback (`fallbacks: "default"`) is on, plus a plain "Up next…" line if the model still declines.
+- ✅ **First RJ link generated** (`phase2.py --now`, Opus 5.5):
+  > *Zumba — Don Omar → Closer — Ne-Yo:* "That was Don Omar with Zumba, and if your living room just turned into a dance floor, I'm not judging. It's Sunday evening, so let's keep that energy but slide a little smoother. Here's Ne-Yo from Year of the Gentleman, the one that pulls you right onto the floor, this is Closer."
+- ✅ **Watch mode verified.** It caught two song changes in a row, and each link was ready 4–6s after it was requested (Opus 5.5, low effort).
+- `phase2.py` now flushes each line as it's printed (`sys.stdout.reconfigure(line_buffering=True)`). This is a precaution for terminals like Git Bash that hold output until the program exits. The "nothing prints" report turned out to be `phase1.py` being run by mistake.
+- Note: the Anthropic API is billed separately from Claude Pro (prepaid credits at console.anthropic.com).
+
+### 2026-10-11 (cont.): Phase 3, the RJ gets a voice
+- **Choices made:** keep the RJ Nova personality and talk at **every** natural song change. The voice should be a **deep, warm, laid-back male classic-rock DJ** (the vibe of GTA V's Los Santos Rock Radio). We design an original voice in that style; we **don't clone any real person's voice**.
+- **TTS engine: Kokoro v1.0** through `kokoro-onnx` (82M parameters, runs on the CPU with ONNX Runtime, free and offline). The model files live in `models/`: `kokoro-v1.0.onnx` (325 MB) and `voices-v1.0.bin` (28 MB). That folder is git-ignored and was downloaded from the kokoro-onnx GitHub releases.
+- `rj/voice.py` (`RJVoice`):
+  - **Voice blending.** Each Kokoro voice is a *style vector* (an embedding), so a weighted average of two voices gives a new voice, e.g. `am_onyx:70,am_michael:30`.
+  - **Deepening.** Kokoro has no pitch control. We resample the output: stretching the waveform by 1/pitch lowers the pitch but also slows it down, so we ask Kokoro to speak faster by the same factor to compensate.
+  - Set in `.env` through `RJ_VOICE`, `RJ_VOICE_SPEED` and `RJ_VOICE_PITCH`.
+- `voice_audition.py` renders the same line in 8 candidate voices and blends to `samples/*.wav`. On this CPU each takes about 5–7s to generate for about 12s of audio.
+- `phase3.py`: about 35s before the end it writes the link (Claude) and renders it (Kokoro). About 1.5s before the end it pauses Spotify, plays the clip, then skips to the next song so it starts from the top. Near the end of a song it polls every 0.25s. Manual skips get no RJ line. If the queue changed after the link was written, it skips that link.
+- **Voice picked: `am_michael`** with no blend and no pitch change, at **speed 1.18** (about 20% faster than the samples, then nudged up another 3%, because RJs talk briskly). The audition line went from 13.6s to 11.8s; Kokoro doesn't shorten pauses as much as words. Saved as `samples/9_michael_faster.wav`.
+- 🐛 **First live test: the RJ never spoke.** The link was ready in time (text 3.9s + voice 9.7s), but Spotify jumped to the next song **about 6s before `duration_ms`**, so we never reached the 1.5s cut-in point. A progress recording near the end of a song confirmed it: the last reading was 5.97s remaining, then the next song started. The cause is almost certainly Spotify's **Crossfade/Automix**, which the Web API can't read.
+  - Fix 1: if the song changes to the one we prepared for, pause it straight away, speak, then `seek_track(0)` and resume, so the next song still starts from the top.
+  - Fix 2: the cut-in time is now configurable with `RJ_CUT_IN_SECONDS` (default 1.5). Set it to your crossfade length if you keep crossfade on.
+  - Recommended: turn off Crossfade and Automix in Spotify (Settings → Playback) for the cleanest transitions.
+- **Radio-style transitions (replaces the pause-then-talk approach and `RJ_CUT_IN_SECONDS`).** The user wants it to sound like real radio:
+  ```
+  song A ────────────╲ fading ╲__ (paused here if the RJ is still talking)
+             🎙️ RJ talking ─────────────────────────╮
+                                        song B ▶────┴────── (starts ~2.5s before the RJ finishes)
+  ```
+  - The RJ starts **6s before song A ends** (`RJ_TALK_OVER_SECONDS`). The voice plays in the background (`RJVoice.start`) while the loop keeps controlling Spotify.
+  - **Ducking:** Spotify volume fades to 60% while the RJ talks over music (`RJ_DUCK`; 1.0 turns it off) and fades back up after the RJ finishes. If the device doesn't allow remote volume control (common on phones), ducking switches itself off.
+  - If the RJ is still talking when song A ends, Spotify is **paused** 0.6s before our estimate of the end, so Spotify doesn't move on first.
+  - **Song B starts 2.5s before the RJ finishes** (`RJ_OVERLAP_SECONDS`), so the intro comes in under the RJ's last words.
+  - If Spotify moves on early anyway (Crossfade/Automix), we pause song B, keep talking, then restart it from 0:00 at the overlap point.
+- 🐛 **The RJ skipped a link, saying the queue had changed when it hadn't.** At the 6s mark, `queue[0]` was no longer the prepared song: Spotify moves its queue view forward a few seconds before the song actually changes. Fix: at talk-over time, accept the prepared song if it's the queue's `currently_playing` or one of the first 2 queued songs. If it still skips, it now prints what the queue looked like.
+- ✅ **First on-air radio transition** (Hungry Eyes → Never Tear Us Apart). The link was ready in 13.7s (text 3.9s + voice 9.8s), there were no errors, and ducking worked on the desktop device:
+  > "That was Eric Carmen with Hungry Eyes, straight off the Dirty Dancing soundtrack, and yes, I checked, nobody's putting you in a corner tonight. It's a quiet Sunday at ten past ten, so let's stay in 1987 a little longer. Here's INXS with Never Tear Us Apart, Michael Hutchence at his smoldering best, and wait for that saxophone, it's worth it."
+- Next: tune the timing by ear and collect the user's feedback on the transition feel.
+- **Persona tweak: wittier, observational humor.** The user wants it funnier, but no forced jokes: running commentary about everyday life and culture. The prompt now asks for "funny friend riffing" observations connected to the music in passing, a dry delivery, no puns, setups or "speaking of" segues, a warm line when nothing funny comes to mind, and varied openings (not always "That was ..."). Sample:
+  > "Next is a song written by a guy who, by his own account, had never actually been to Africa, and somehow it's the one tune every person at a party knows every word to, especially the ones who swear they don't. Somewhere a Bluetooth speaker is already bracing for the chorus. Here's Toto, Africa."
+- **Song B now swells in under the RJ's closing words.** It used to start at the ducked 60% and jump back to full only after the RJ stopped. Now, when we bring song B in ourselves (Spotify was paused), it starts at **30%** of normal volume (`RJ_SWELL_FROM`) and rises to full in 8 steps over `RJ_SWELL_SECONDS` (default 3.5s; set it to about OVERLAP + 1 so full volume arrives just after the RJ's last word). Volume logic moved into a `Volume` class. A `finally` block always restores the listener's normal volume, even on errors or Ctrl+C.
+- **The user tuned the settings by ear** in `.env`: voice speed 1.20, talk-over 8s, overlap 5s, duck 0.5, and the swell set to 6s to match the 5s overlap.
+- **Ending of song A felt too exposed.** The music was already fading before the RJ came in. The user raised talk-over to **11s**. They also found the dip under the RJ too deep, since most songs already get quieter as they end, so ducking is now gentle: **`RJ_DUCK=0.8`** (only a 20% dip, and also the new default). The quiet start of song B (30%, swelling up) stays as it is.
+  - Idea for later: detect each song's real fade-out by measuring the loudness of the PC's audio output (WASAPI loopback). Spotify's audio-analysis data, which had fade-out timestamps, is closed to new apps.
+- **The RJ mentioned the time in almost every link** ("10:43 on a Sunday…", "Quarter to eleven…", "coming up on ten forty-seven…"). The cause: the exact time was in every prompt, and the persona suggested opening with the time and riffing on "Sunday-night feelings". Fix: the exact time is offered only on **every 4th link** (`TIME_CHECK_EVERY` in `rj/writer.py`). The other links get only the day and part of day as background, with an explicit "don't mention the time, day or weekend". In a 5-link test, only links 1 and 5 had a time check.
+
+
+### 2026-10-11 (cont.): Planning the Android version
+- **Goal:** run the RJ alongside the Spotify app on Android (Redmi Note 11T 5G, Dimensity 810), as a background service with an "RJ on air" notification.
+- **Planned design: a native Kotlin app**
+  - Spotify **App Remote SDK** for live player state and play/pause/skip. The **Web API** reads the queue, since App Remote can't.
+  - Android **audio focus** dips Spotify while the RJ talks. The OS fades it smoothly, unlike stepping the volume through the Web API, and it works on phones where Web API volume control is blocked.
+  - Claude API for the lines, using the same persona.
+  - **Kokoro on the phone through sherpa-onnx**, with a cloud voice kept as a backup in the design.
+  - Xiaomi needs Autostart turned on and battery saver set to "No restrictions", or MIUI/HyperOS may kill the service.
+  - Rejected: Python in Termux (audio libraries and Kokoro are hard to set up there, and Android kills background processes); keeping the brain on the PC (the voice would come from the PC speakers).
+- **On-phone voice benchmark**, using the official sherpa-onnx "Next-gen Kaldi" TTS engine APK 1.13.8 for arm64:
+  - `kokoro-int8-multi-lang-v1_1` is the Chinese-focused v1.1 model and has **no `am_michael`**; it only offered female voices.
+  - `kokoro-multi-lang-v1_0` (fp32) has `am_michael` as **speaker ID 16**. Confirmed correct by ear.
+  - Speed: a 29-word sentence (about 9–10s of speech) took **about 13–14s** to generate, roughly **1.4× slower than real time**. A full 2–4 sentence link should take about 18–22s, plus about 4s for Claude.
+  - Takeaway: workable if we render the **whole clip ahead of time** (start about 60–90s before the song ends), not sentence by sentence as the demo app does. Possible speed-up later: make our own **int8 version of v1.0** (onnxruntime dynamic quantization), which is a good ML learning exercise.
+
+### 2026-10-12: Android Phase 1, logging in and controlling Spotify
+- **Setup:** Android Studio at `D:\Android Studio` (bundled JDK 25). SDK at `%LOCALAPPDATA%\Android\Sdk` (platform android-37, build-tools 36). The phone is a Redmi Note 11T 5G (21091116AI, Android 11 / API 30, MIUI 12.5, arm64-v8a), connected with USB debugging. MIUI also needs **Install via USB** turned on, and each install must be confirmed on the phone.
+- **Project:** `android/` was created from Android Studio's Empty Activity template (Compose, AGP 9.4, Gradle 9.6, compile/target SDK 37, min SDK 26). The package is the default `com.example.spotifyrj`. Building from the terminal works: `JAVA_HOME="D:/Android Studio/jbr" ./gradlew.bat assembleDebug`, then `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
+- **Config is shared with the Python app:** `app/build.gradle.kts` reads the root `.env` and passes `SPOTIFY_CLIENT_ID` and `SPOTIFY_REDIRECT_URI` into `BuildConfig`.
+- **Login:** `spotify/SpotifyAuth.kt` does Authorization Code + PKCE. Spotify only allows HTTPS or loopback-IP redirect URIs, so during login the app runs a **one-shot HTTP server on the phone at 127.0.0.1:8888** and opens the login page in a Custom Tab (`androidx.browser` 1.9.0). This reuses the redirect URI already registered for the PC app, so the dashboard didn't need changing. Tokens are stored in SharedPreferences and refreshed automatically.
+- **API:** `spotify/SpotifyApi.kt` wraps the same endpoints as the Python app: me, player, queue, play, pause, next, previous.
+- **UI:** `MainActivity.kt` (Compose) shows the account, now playing with a progress bar, device and volume, Up next (5), playback controls and log out. It polls every 2s.
+- ✅ **Working on the phone:** login, now playing, queue, play/pause/next/prev.
+- 🐛 Fixed: a brief "cannot be converted to JSONObject" error after each control. Playback commands reply with a non-JSON body, so we now parse only bodies that start with `{`.
+
+### 2026-10-12 (cont.): Android plan (agreed) and step 1, Claude on the phone
+- **Agreed plan:**
+  1. Claude writes lines on the phone ("Write an RJ line" test button).
+  2. Kokoro on the phone through sherpa-onnx ("Speak it" button, then measure).
+  3. A background foreground service runs the on-air loop: prepare about 75s before the end, talk over the fade, pause if needed, bring in song B.
+  4. Polish: settings screen, notification Start/Stop, Xiaomi Autostart and battery settings.
+  - Later: an int8 Kokoro, a cloud voice fallback, App Remote SDK.
+- **Decisions:**
+  - Copy the voice model (about 350–400 MB) to the phone over USB once instead of packaging it in the APK. Download on first launch later.
+  - Dipping Spotify uses Android **audio focus**, so the OS decides how deep the dip is and the exact `RJ_DUCK`/`RJ_SWELL_FROM` values don't apply. The swell: start song B while focus is still held, then release it so Android raises the volume smoothly.
+  - The API key is compiled into the app from `.env`. Personal build only; don't share the APK.
+- **Step 1 done (code):**
+  - Added **`com.anthropic:anthropic-java` 2.68.0** (the official Java SDK, about 12 MB, so the APK went from 12 to 24 MB).
+  - `app/build.gradle.kts` now also reads `ANTHROPIC_API_KEY` and `RJ_MODEL` from `.env` into `BuildConfig`.
+  - `rj/RJWriter.kt` is a straight Kotlin port of `rj/writer.py`: the same persona, a time check every 4th link, the last 3 links as memory, `claude-opus-5-5` at low effort, and refusal fallback via `fallbacksDefault()` plus the `server-side-fallback-2026-07-01` beta (found with `javap` on the SDK jar).
+  - The main screen has an **"Write an RJ line"** test button that shows the line and how long it took.
+- ⚠️ Mishap: a scripted edit of `MainActivity.kt` crashed partway through (an emoji escaped as surrogates) and **left the file empty**. It was rewritten from the last known content. This is a reason to put the project under **git**.
+
+### 2026-10-12 (cont.): Android step 2, Kokoro on the phone
+- Claude on the phone takes **about 5–7s** per line, similar to the PC.
+- **sherpa-onnx 1.13.8** isn't on Maven Central. Its AAR comes from GitHub releases and is checked in at `android/app/libs/sherpa-onnx-1.13.8.aar` (50 MB, all ABIs). The build keeps only `arm64-v8a` (`ndk.abiFilters`), giving an APK of about 56 MB, mostly ONNX Runtime. The Kotlin API was found with `javap`: `OfflineTts(assetManager = null, config)` loads from file paths, and `generate(text, sid, speed)` returns `GeneratedAudio(samples, sampleRate)`.
+- **Model:** sherpa-onnx's `kokoro-multi-lang-v1_0.tar.bz2` (350 MB, from the `tts-models` release). Only the English files were copied with `adb push` to `/sdcard/Android/data/com.example.spotifyrj/files/kokoro/`: `model.onnx`, `voices.bin`, `tokens.txt`, `lexicon-us-en.txt` and `espeak-ng-data/` (362 MB). The Chinese `dict/` and `lexicon-zh`/`gb-en` were skipped. Note: `adb install -r` keeps these files, but uninstalling the app deletes them.
+- `rj/RJVoice.kt` loads Kokoro with speaker 16 (`am_michael`) at `RJ_VOICE_SPEED` from `.env`. It renders the **whole line** before playing it, then plays it through `AudioTrack` (float PCM) while holding **`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`**, so Android dips Spotify and restores it afterwards.
+- **First on-phone result:** Michael's voice is correct. **18.9s of audio took 43.9s to generate (2.33× real time)** with 2 threads, and loading the voice took 5.4s. That's slower than the demo app (about 1.4×). Together with Claude's 5–7s, that's about 50s per link, which would still fit in a 75s head start, but only just.
+- **Spotify dip through audio focus: sounded OK.** But the voice was a bit quiet, so we added **`RJ_VOICE_GAIN=1.25`**: the voice is boosted 25%, capped below the clipping point (0.98 ÷ peak).
+- **Thread experiment:** the screen now has a thread picker (2/4/6/8) and a list of timing results. Changing it reloads the model, so each run is measured on the same line. The Dimensity 810 has 2× Cortex-A76 (fast) and 6× A55 (slow) cores, so more threads may or may not help.
+
+### 2026-10-12 (cont.): Android step 3, the RJ on air in the background ✅
+- **Thread experiment result:** 2, 4 and 6 threads all ran at about 2.2× real time (17.4s of audio in 38.3s), so threads aren't the bottleneck. The likely cause is fp32 weights limited by memory bandwidth (an educated guess, not measured). The next lever is an **int8 model**, kept for a later experiment. The default stays at 2 threads.
+- **Code:**
+  - `rj/RJ.kt` holds the app-wide shared **voice** (the 330 MB model is loaded once), the **writer** (shared line memory), and the `onAir`/`status` StateFlows.
+  - `rj/OnAir.kt` is the show loop, ported from `phase3.py`. It polls every 2s, or every 0.25s near the end. At **`RJ_PHONE_LEAD_SECONDS` (90)** before the end it starts writing and voicing the link in a **background coroutine**, so the 40s of voicing doesn't block polling. At `RJ_TALK_OVER_SECONDS` before the end it checks that the prepared song is "near the front" of the queue, then goes on air: it pauses song A at its end if the RJ is still talking, and brings in song B `RJ_OVERLAP_SECONDS` before the RJ finishes (`next`, or `seek 0` + `play` if Spotify moved on early). A link that's ready late is played when the song changes.
+  - `RJVoice.Playing` plays in the background while holding `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`. If Spotify grabs focus back when song B starts, it **immediately re-requests focus** so Spotify stays ducked until the RJ's last word. Releasing focus then gives the smooth swell. Generation is serialized with a `Mutex`.
+  - `rj/RJService.kt` is a **foreground service** (`mediaPlayback` type) with an "RJ Nova is on air" notification that shows live status and has a **Stop** action. It holds a partial wake lock. The app was added to the Doze whitelist with `adb shell dumpsys deviceidle whitelist +com.example.spotifyrj`.
+  - The main screen has **Start RJ / Stop RJ** and a live status line. The thread picker is disabled while on air.
+- **Install hiccup:** MIUI silently turned **Install via USB** off again, so `adb install` failed with `INSTALL_FAILED_USER_RESTRICTED` and no prompt. Workaround: `adb push` the APK to `/sdcard/Download/` and install it from the phone's File Manager.
+- ✅ **First on-phone show:** two transitions (Somebody → Loverboy → Tarzan Boy, plus a deliberate replay of Loverboy). Links took about 38–43s to prepare (text 2–6s, voice 33–39s), well inside the 90s lead. No errors. Sample:
+  > "Bryan Adams with Somebody, from back when finding your somebody meant hanging around the same roller rink every Friday and hoping they noticed your jacket. Now it's three swipes and a scheduling conflict. Thirteen past eight on a Monday, and here's Billy Ocean with Loverboy."
+- Note: pressing the test "Speak it" during the show waits for the voice lock and runs slower (3.7× real time measured).
+- Spotify reports the phone (`21091116AI`, Smartphone) at volume 100, so **Web API volume may work on the phone** too. That's a fallback if audio-focus ducking isn't precise enough.
+- **Cleanup:** the thread picker and timing list were removed at the user's request. Kokoro is fixed at **2 threads** (`RJVoice.NUM_THREADS`). The test "Speak it" still shows a single timing line.
+- Seen during the show: occasional `Polling failed: java.net.SocketException: Software caused connection abort`. That's the phone's network briefly dropping (e.g. a Wi-Fi/mobile switch), not a code bug; the loop just retries 2s later.
+
+### 2026-10-12 (cont.): Android settings screen and a louder RJ
+- **Why the RJ sounded quiet:** the RJ plays on the same media volume as Spotify, so the phone's volume buttons scale both. The real issue was loudness: Michael's clips average about **−24 dBFS RMS** (peak about −3.6 dBFS), while mastered music sits around −8 to −12 dBFS. That puts the voice about 12–16 dB under the music. The old peak-capped ×1.25 gain only added about 2 dB.
+- **Fix:** peak-normalize each clip to 0.95, then play it through Android's **`LoudnessEnhancer`** audio effect, which boosts and compresses/limits so it doesn't clip. This is radio-style voice processing. The boost is adjustable (default **+8 dB**). `RJ_VOICE_GAIN` was removed.
+- **Settings screen** (`SettingsScreen.kt`, saved in SharedPreferences through `rj/RJSettings.kt`, defaults taken from `.env` at build time). Changes apply to the next link without restarting:
+  - Voice: volume boost (0–15 dB), speed (0.8–1.6×), and a **Test voice** button.
+  - Transitions: RJ starts X s before the song ends, the next song starts X s before the RJ finishes, the next song stays dipped X s after the RJ finishes (new: `holdDipSeconds`, default 0.5), and the prepare-ahead lead.
+  - Writing: time check every Nth link, and the Claude model (Opus 5.5 / Sonnet 5.5 / Haiku 5.5).
+  - Reset to defaults.
+  - Limitation (stated on screen): with audio-focus ducking, **Android decides the dip depth and fade speed**. The settings control *when* each part happens.
+- Removed the "Write an RJ line" and "Speak it" test buttons. The main screen is now Start/Stop RJ, status, now playing, controls and up next.
+- Side note: the **PC's spotipy login hung** while renewing its token (the cached access token had expired, and the refresh never returned). Run `phase1.py` to log in again before using the PC version. A test of whether Spotify's Connect volume on the phone maps to Android media volume was therefore not done; the phone's media volume was confirmed unchanged (9/15 over Bluetooth A2DP).
+
+### 2026-10-12 (cont.): Transition bleed diagnosis and a sturdier Spotify login
+- **Reported:** sometimes a moment of song A or song B "bleeds" and then stops while the RJ is still talking.
+  - Likely cause: the pause for song A was aimed 0.6s before an end time estimated from a possibly stale progress reading, and early switches were only checked every 1s. If Spotify reached song B first, up to about 1s of it played (ducked) before we paused it.
+  - Changes: re-measure song A's position right before going on air, correcting for request latency (midpoint of the request). Pause **1.5s** before the end (`PAUSE_GUARD_MS`; that bit of song A is already under the RJ). Check for an early switch every **0.3s** while the RJ talks.
+  - New **timestamped transition log** (`[+NNNNms]` lines): RJ start (speech length and time to the end of song A), planned pause, early switch detected, song B start method, RJ finished, dip released, and Spotify taking audio focus back.
+  - Suggested test pair: Blur "Song 2" (abrupt loud ending), then Ramones "Blitzkrieg Bop" (loud from the first second). Check that **Crossfade/Automix are off** in Spotify's mobile settings.
+- **Login expiry fix:** the screen and the service each had their own `SpotifyAuth`, so two refreshes could race. Spotify rotates refresh tokens, so one could end up holding a dead token. Now:
+  - `SpotifyAuth.get()` is a **singleton**, and refreshes go through a `Mutex`. Tokens are saved with `commit()`.
+  - Network errors during refresh are **retried** (4 attempts with backoff). Only a 400/401 from the token endpoint counts as "login expired".
+  - A **401 from the API** triggers a forced refresh and one retry.
+  - Requests now have 10–15s timeouts.
+  - When the login really has expired: the auth state flips to logged out with the message "Spotify login expired. Please log in again.", which the screen shows with the login button. The show stops with "Stopped: …" in the notification and status.
+  - The screen shows "✓ Logged in to Spotify as …". "Log out of Spotify" also stops the RJ.
+- **Test transition, Song 2 → Blitzkrieg Bop** (settings: talk-over 12s, overlap 5s, hold 0s). The timestamped log matched the plan: RJ start (13.8s speech, song A ending in 10.1s) → planned pause at +9.6s (1.5s before the end, with no early switch by Spotify) → Spotify took audio focus at +10.45s and we re-requested → song B under the RJ at +10.6s → RJ finished at +14.3s → dip released immediately (hold = 0).
+  - Finding: the **actual overlap was about 3.6s instead of 5s**, because starting song B costs about 1s of Spotify round trips. Fix: `OnAir` now **learns that start-up latency** (smoothed: 0.6×old + 0.4×new, starting at 1s, capped at 3s) and starts song B that much earlier. The log line now shows how far before the RJ's end song B started and how long it took.
+  - A possible bleed point to listen for: song B may be at full volume for a split second between Spotify taking focus and our re-request.
+- ⚠️ **MIUI "SwipeUpClean" kills the whole app, including the foreground service**, when it's swiped away from Recents (`ActivityManager: Killing … SwipeUpClean`). Fix on the phone: **lock the app in Recents** (long-press the card, then the lock icon), plus Autostart on and Battery saver set to No restrictions. No code-side fix for this on MIUI.
+- Minor: the screen's polling no longer logs "The coroutine scope left the composition" as a failure (cancellation is rethrown).
+- ✅ **Natural transition confirmed by ear** with **talk-over 10s**, overlap 5s, hold 0s (Song 2 → Blitzkrieg Bop): the RJ started with 8.8s of song A left and 13.1s of speech. Song A played to its real end under the RJ, and Spotify started song B by itself, dipped under the RJ's last ~4s. No pause or skip was needed. User: "this was good". With typical 13–15s lines, a talk-over of about 10s gives this no-pause path most of the time. The pause path only kicks in for long lines.
+  - Voicing time varied: 33–40s usually, but 51.9s once (a longer line and/or a warm phone). Still within the 90s lead. This is a point in favour of the int8 experiment.
+  - Small factual slip noticed: "Blitzkrieg Bop … kept it under two minutes … never needed a second verse" (it's about 2:12 and has verses). A possible later improvement is tightening fact-checking in the prompt.
+
+### 2026-10-13: Loud-ending playlist test (log: `logs/transition-test-2026-10-13.log`)
+- **Playlist** (loud start and loud abrupt ending, for hearing bleeds): Blur – Song 2, Ramones – Blitzkrieg Bop, Queen – We Will Rock You, The Clash – Should I Stay or Should I Go, Joan Jett – I Love Rock 'n' Roll, Arctic Monkeys – I Bet You Look Good on the Dancefloor, AC/DC – Highway to Hell, The Hives – Hate to Say I Told You So, Ramones – I Wanna Be Sedated, Green Day – Basket Case. Settings: talk-over 10s, overlap 5s, hold 0s.
+- **T1 Song 2 → Blitzkrieg Bop:** 10.0s of speech with 9.1s left → natural path (song A played out, song B started by itself under the RJ). ✅
+- **T2 Blitzkrieg Bop → We Will Rock You:** 14.7s of speech with 9.0s left → pause path. Paused 1.3s before the end, Spotify took focus and we re-requested, and **song B started 4.9s before the RJ ended (target 5s, start-up took 1066ms)**, so the latency compensation works. ✅
+- **T3 We Will Rock You → Should I Stay or Should I Go: ❌ bug.** Song A was paused as planned, and about 1s later `next` failed with **404 `NO_ACTIVE_DEVICE`**: Spotify had dropped the paused phone as its active player. The exception reached the outer catch, which **stopped the RJ mid-sentence**, and the resume `play()` failed the same way, so **the music stayed stopped**.
+  - Likely trigger: MIUI freezing the paused Spotify app in the background (Spotify needs "No restrictions" battery too).
+  - Fixes: `Playback.deviceId` is now parsed. Playback commands accept `device_id`. `SpotifyApi.transferTo()` (PUT /me/player) re-activates a device. `OnAir.onDevice()` retries a command on the phone after waking it when Spotify says `NO_ACTIVE_DEVICE`. Spotify errors during a transition are caught inside, so **the RJ always finishes his line**. After the RJ ends, if the music isn't playing, it's resumed on the phone.
+- Writing notes from this run: a time check of "12:09" when it aired at 12:11 (the time is captured when the line is written, about 1.5 min earlier). A factual slip: "Joe Strummer" sings Should I Stay (it's Mick Jones).
+- **Rerun with the fix (T3–T9), all ✅:** 7 transitions in a row with no errors. The RJ never cut off and the music always resumed. Song B came in **4.9–5.0s** before the RJ ended (one at 4.5s), with start-up latency a steady 1.06–1.18s. The planned pause landed 1.3–1.5s before the end every time, and Spotify never jumped ahead. "No active device" didn't recur (Spotify's battery saver was set to No restrictions). Preparation took 36–60s.
+  - Most lines ran 15–20s, longer than expected, so the pause path was the norm at talk-over 10s.
+  - **User verdict: "the transitions were pretty good."** Transition mechanics are considered done for now. RJ behaviour and persona (line length, fact accuracy, time-of-day consistency such as a "before coffee" joke at 12:32 a.m.) will be a separate discussion.
+
+## 8. Learning notes (AI/ML voice)
+
+*Fill in as we go. Topics to cover:*
+- How modern TTS works: text → phonemes/tokens → acoustic model → vocoder → waveform; newer models are end-to-end.
+- Zero-shot voice cloning versus fine-tuning on a speaker.
+- Latency: time-to-first-audio, streaming TTS.
+- Prosody and expressiveness: making the RJ sound excited, calm, or sarcastic.
+- Ethics: only clone voices you have permission to use.

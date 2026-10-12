@@ -1,0 +1,179 @@
+package com.example.spotifyrj.rj
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.media.audiofx.LoudnessEnhancer
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import com.k2fsa.sherpa.onnx.GeneratedAudio
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * The RJ's voice on the phone: Kokoro v1.0 running on-device through sherpa-onnx.
+ *
+ * The model files (~360 MB) live in the app's external files folder, copied there over USB:
+ *   /sdcard/Android/data/com.example.spotifyrj/files/kokoro/
+ *
+ * One instance is shared app-wide (see [RJ]), so the big model is only ever loaded once.
+ */
+class RJVoice(private val context: Context, private val settings: RJSettings) {
+    private val dir = File(context.getExternalFilesDir(null), "kokoro")
+    private var tts: OfflineTts? = null
+    private val lock = Mutex() // one load/generation at a time; the native model isn't shared safely
+
+    val isInstalled: Boolean get() = File(dir, "model.onnx").exists()
+    val isLoaded: Boolean get() = tts != null
+
+    /** Loads the model into memory (takes a few seconds; done once). */
+    suspend fun load() = lock.withLock { loadLocked() }
+
+    private suspend fun loadLocked() = withContext(Dispatchers.Default) {
+        if (tts != null) return@withContext
+        check(isInstalled) { "Voice model not found in $dir" }
+        val kokoro = OfflineTtsKokoroModelConfig(
+            model = "$dir/model.onnx",
+            voices = "$dir/voices.bin",
+            tokens = "$dir/tokens.txt",
+            dataDir = "$dir/espeak-ng-data",
+            lexicon = "$dir/lexicon-us-en.txt",
+            lang = "en-us",
+        )
+        tts = OfflineTts(
+            assetManager = null, // load from the file paths above, not from the APK
+            config = OfflineTtsConfig(
+                model = OfflineTtsModelConfig(kokoro = kokoro, numThreads = NUM_THREADS, provider = "cpu"),
+            ),
+        )
+    }
+
+    /** Renders the whole line to audio before it's played, so playback never stalls. */
+    suspend fun synth(text: String): GeneratedAudio = lock.withLock {
+        loadLocked()
+        withContext(Dispatchers.Default) {
+            val audio = tts!!.generate(text, sid = SPEAKER_MICHAEL, speed = settings.voiceSpeed)
+            GeneratedAudio(normalize(audio.samples), audio.sampleRate)
+        }
+    }
+
+    /**
+     * Scales the clip so its loudest moment sits just under full scale (free, clean gain).
+     * Kokoro's output averages about -24 dBFS while mastered music sits around -8 to -12 dBFS,
+     * so the rest of the lift comes from LoudnessEnhancer at playback (see [Playing]).
+     */
+    private fun normalize(samples: FloatArray): FloatArray {
+        val peak = samples.maxOfOrNull { kotlin.math.abs(it) } ?: return samples
+        if (peak <= 0f) return samples
+        val gain = 0.95f / peak
+        return FloatArray(samples.size) { samples[it] * gain }
+    }
+
+    /** Plays the audio and waits until it finishes (used by the test button). */
+    suspend fun play(audio: GeneratedAudio) {
+        val playing = start(audio)
+        try {
+            playing.awaitEnd()
+        } finally {
+            playing.stop()
+        }
+    }
+
+    /** Starts playing in the background; the caller must [Playing.stop] it when done. */
+    fun start(audio: GeneratedAudio): Playing = Playing(audio)
+
+    /**
+     * One RJ clip playing. While it plays we hold "transient, may duck" audio focus, so Android
+     * lowers Spotify. If Spotify takes focus back (it does when it starts the next song), we
+     * immediately ask for it again, keeping Spotify ducked under the RJ's last words. Stopping
+     * releases focus, and Android brings Spotify back up smoothly: the "swell".
+     */
+    inner class Playing(audio: GeneratedAudio) {
+        private val audioManager = context.getSystemService(AudioManager::class.java)
+        private val mainHandler = Handler(Looper.getMainLooper())
+        private val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        @Volatile private var stopped = false
+        private val focus: AudioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(attributes)
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener({ change ->
+                if (!stopped && (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)) {
+                    android.util.Log.i("SpotifyRJ", "  Spotify took audio focus (change=$change); re-requesting to keep it dipped")
+                    mainHandler.post { if (!stopped) audioManager.requestAudioFocus(focus) }
+                }
+            }, mainHandler)
+            .build()
+        private val track: AudioTrack
+        private val enhancer: LoudnessEnhancer?
+        private val endsAt: Long // SystemClock.elapsedRealtime()
+
+        init {
+            val samples = audio.samples
+            audioManager.requestAudioFocus(focus)
+            track = AudioTrack.Builder()
+                .setAudioAttributes(attributes)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                        .setSampleRate(audio.sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(samples.size * 4)
+                .build()
+            track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+            // Radio-style loudness: boost by the chosen dB with built-in compression/limiting, so it
+            // gets louder without clipping. (Some devices may not support it; then we play as-is.)
+            enhancer = runCatching {
+                LoudnessEnhancer(track.audioSessionId).apply {
+                    setTargetGain((settings.voiceBoostDb * 100).toInt()) // millibels
+                    enabled = true
+                }
+            }.getOrNull()
+            track.play()
+            endsAt = SystemClock.elapsedRealtime() + samples.size * 1000L / audio.sampleRate
+        }
+
+        /** Milliseconds of speech left. */
+        fun remainingMs(): Long = endsAt - SystemClock.elapsedRealtime()
+
+        suspend fun awaitEnd() = delay(maxOf(remainingMs(), 0) + 200)
+
+        fun stop() {
+            if (stopped) return
+            stopped = true
+            track.stop()
+            enhancer?.release()
+            track.release()
+            audioManager.abandonAudioFocusRequest(focus)
+        }
+    }
+
+    fun release() {
+        tts?.release()
+        tts = null
+    }
+
+    companion object {
+        const val SPEAKER_MICHAEL = 16 // am_michael in kokoro-multi-lang-v1_0
+        // The Dimensity 810 has 2 fast cores + 6 slow ones; on-device tests showed 2/4/6 threads
+        // run at the same speed (~2.2x real time), so 2 leaves the other cores free.
+        const val NUM_THREADS = 2
+    }
+}

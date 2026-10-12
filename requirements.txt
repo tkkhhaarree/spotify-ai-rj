@@ -1,0 +1,6 @@
+spotipy==2.26.0
+python-dotenv==1.2.4
+anthropic==1.13.0
+kokoro-onnx==0.4.7
+soundfile==0.14.0
+sounddevice==0.5.6

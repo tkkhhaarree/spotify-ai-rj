@@ -1,0 +1,54 @@
+"""The RJ's voice: local text-to-speech with Kokoro (82M-parameter model, runs on CPU via ONNX).
+
+A voice in Kokoro is a "style vector" (one 256-number embedding per text length) that tells
+the model how to sound. Because voices are just vectors, we can blend them, e.g.
+"am_onyx:70,am_michael:30" = 70% Onyx + 30% Michael.
+
+Pitch: Kokoro has no pitch control, so we deepen the voice ourselves by resampling:
+stretching the waveform by 1/pitch lowers the pitch *and* slows it down, so we ask Kokoro
+to speak faster by the same factor to cancel the slowdown.
+"""
+
+import os
+
+import numpy as np
+import sounddevice as sd
+from kokoro_onnx import Kokoro
+
+MODEL_DIR = "models"
+
+
+class RJVoice:
+    def __init__(self, voice: str | None = None, speed: float | None = None, pitch: float | None = None):
+        self.kokoro = Kokoro(f"{MODEL_DIR}/kokoro-v1.0.onnx", f"{MODEL_DIR}/voices-v1.0.bin")
+        self.voice_spec = voice or os.environ.get("RJ_VOICE", "am_michael")
+        self.speed = speed or float(os.environ.get("RJ_VOICE_SPEED", "1.18"))  # <1 = more relaxed delivery
+        self.pitch = pitch or float(os.environ.get("RJ_VOICE_PITCH", "1.0"))  # <1 = deeper
+        self.style = self._blend(self.voice_spec)
+
+    def _blend(self, spec: str) -> np.ndarray:
+        parts = []
+        for item in spec.split(","):
+            name, _, weight = item.strip().partition(":")
+            parts.append((self.kokoro.get_voice_style(name), float(weight or 1)))
+        total = sum(w for _, w in parts)
+        return sum(style * (w / total) for style, w in parts)
+
+    def synth(self, text: str) -> tuple[np.ndarray, int]:
+        speed = min(max(self.speed / self.pitch, 0.5), 2.0)
+        audio, sr = self.kokoro.create(text, voice=self.style, speed=speed, lang="en-us")
+        if self.pitch != 1.0:
+            n_out = int(len(audio) / self.pitch)
+            audio = np.interp(np.linspace(0, len(audio) - 1, n_out), np.arange(len(audio)), audio)
+        return audio.astype(np.float32), sr
+
+    @staticmethod
+    def play(audio: np.ndarray, sr: int) -> None:
+        sd.play(audio, sr)
+        sd.wait()
+
+    @staticmethod
+    def start(audio: np.ndarray, sr: int) -> float:
+        """Start playing in the background; returns the clip length in seconds."""
+        sd.play(audio, sr)
+        return len(audio) / sr
