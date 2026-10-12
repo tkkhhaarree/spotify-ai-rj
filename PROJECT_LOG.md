@@ -269,6 +269,15 @@ Secrets go in a local `.env` file that is **never committed**.
   - Most lines ran 15–20s, longer than expected, so the pause path was the norm at talk-over 10s.
   - **User verdict: "the transitions were pretty good."** Transition mechanics are considered done for now. RJ behaviour and persona (line length, fact accuracy, time-of-day consistency such as a "before coffee" joke at 12:32 a.m.) will be a separate discussion.
 
+### 2026-10-13 (cont.): Project under git and on GitHub
+- `git init` at the project root (branch `main`) covers **both the PC and Android versions**. The local identity for this repo is Tarun Khare <tarunkhare54321@gmail.com>.
+- **Not tracked:** `.env` (API key, client ID), `.cache-spotify` (login tokens), `.venv/`, `models/` (Kokoro files, ~350 MB), `samples/`, `logs/` (phone logs include other apps' activity), and Android build outputs/`local.properties`. Tracked: `.env.example` for setup.
+- `.gitattributes` normalises line endings (`gradlew`/`*.sh` keep LF, `*.bat` CRLF, binaries marked binary).
+- The secret scan before the first commit found no API keys, tokens or client ID in the 73 tracked files.
+- The sherpa-onnx AAR (50 MB) is committed so the Android app builds from a clean checkout (under GitHub's 100 MB file limit).
+- Pushed to the **private** repo **https://github.com/tkkhhaarree/spotify-ai-rj** (unauthenticated API returns 404).
+- To rebuild from a fresh clone: copy `.env.example` to `.env` and fill it in, create the venv + `pip install -r requirements.txt`, download the Kokoro model files into `models/` (PC), and `adb push` the sherpa-onnx Kokoro files to the phone (see the Android step 2 notes).
+
 ## 8. Learning notes (AI/ML voice)
 
 *Fill in as we go. Topics to cover:*
