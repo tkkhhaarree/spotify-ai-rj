@@ -32,6 +32,7 @@ DIP_SECONDS = 0.6  # how fast the music dips as he comes in
 RISE_SECONDS = 1.5  # how fast it comes back up after his last word
 END_MARGIN_S = 10  # a drop-in must finish at least this long before the song ends
 JUMP_LEAD_S = 8  # --jump: land this long before the drop-in
+JUMP_AFTER_S = 4  # --jump: keep listening this long after the drop-in, then skip to the next song
 
 
 def log(msg: str) -> None:
@@ -153,7 +154,7 @@ def main() -> None:
                         dropped = True
                         log("   drop-in done; the song plays out, next song starts clean")
                         if jump:
-                            time.sleep(4)
+                            time.sleep(JUMP_AFTER_S)
                             sp.next_track()
                             time.sleep(1)
                         continue
