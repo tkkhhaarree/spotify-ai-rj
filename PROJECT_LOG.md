@@ -296,6 +296,17 @@ Secrets go in a local `.env` file that is **never committed**.
   - `phase4.py`'s loop now logs "Spotify unreachable, retrying" on network/Spotify errors instead of freezing or crashing.
 - **Time check frequency: 1 in 4 → 1 in 6** (`TIME_CHECK_EVERY`, PC and Android).
 
+### 2026-10-14: Prompt rework, all PC prompt text in `rj/prompts.py`
+- **Why:** the persona had grown rules that only fit one kind of moment, and drop-ins had to override them. "2 to 4 sentences, 10–20s" vs the drop-in's 5–10s; "name the next song" vs the drop-in's "don't introduce the next song"; "between songs you speak one short link" while he now also talks over songs; "in this link" wording everywhere.
+- **New structure:** **`rj/prompts.py` holds every piece of text sent to Claude** on the PC:
+  - `PERSONA` is character and style only: who he is, humour, facts, frequency in words, plain spoken English for TTS. No lengths, no structure.
+  - **One guide per moment**, each with its own length and structure rules. `SWITCHOVER_GUIDE`: 10–20s, introduce the next song, vary openings. `DROP_IN_GUIDE`: pick the moment, 5–10s guideline, don't recite lyrics.
+  - Small templates for the per-request pieces: time check / part of day, station ID (none / plain / tagline), recent lines, drop-in song/lyrics/timing/topic, and the refusal fallback.
+  - `rj/writer.py` now holds **only logic**: which instruction when, counters, calling Claude. It also uses one counter for everything he says ("lines said") across switchovers and drop-ins.
+- 🐛 **"Morning" after midnight:** the part of day treated 00:00–11:59 as "morning", which explains the "before coffee" joke at 12:32 a.m. Now 00:00–04:59 is "late night, after midnight".
+- **Android** `RJWriter.kt` mirrors the new `PERSONA` + `SWITCHOVER_GUIDE`, the neutral wording and the late-night fix (builds; not yet installed on the phone).
+- Live check: drop-in 24 words (~8s) on Tubthumping's chant with a time check; switchover 61 words (~18s) introducing Rebel Yell with a station ID and tagline.
+
 ## 8. Learning notes (AI/ML voice)
 
 *Fill in as we go. Topics to cover:*
