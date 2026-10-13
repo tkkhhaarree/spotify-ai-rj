@@ -22,6 +22,30 @@ def _part_of_day(hour: int) -> str:
     return "morning" if hour < 12 else "afternoon" if hour < 17 else "evening" if hour < 21 else "night"
 
 
+SETTLE_IN_S = 2.5  # let the moment play at least this long before the RJ comes in
+
+
+def fit_drop_in(plan: dict, speech_s: float) -> tuple[float, str]:
+    """Where to actually start talking, given how long the voiced line really is.
+
+    Claude picks the moment and a start; the voiced line's real length is only known later.
+    Keep the start a little into the moment (let the hook land), and if the line would run
+    past the end of the moment, move it earlier as far as that rule allows.
+    Returns (start_seconds, note) where note says what was adjusted, if anything.
+    """
+    m_start, m_end, start = plan["moment_start_seconds"], plan["moment_end_seconds"], plan["start_seconds"]
+    notes = []
+    if start < m_start + SETTLE_IN_S:
+        start = m_start + SETTLE_IN_S
+        notes.append("moved later to let the moment land")
+    if start + speech_s > m_end and start > m_start + SETTLE_IN_S:
+        start = max(m_start + SETTLE_IN_S, m_end - speech_s)
+        notes.append("moved earlier to finish inside the moment")
+    if start + speech_s > m_end + 1:
+        notes.append(f"runs {start + speech_s - m_end:.1f}s past the moment")
+    return start, "; ".join(notes)
+
+
 class RJWriter:
     def __init__(self) -> None:
         self.client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from the environment / .env
@@ -78,7 +102,8 @@ class RJWriter:
     def plan_drop_in(self, current: dict, upcoming: dict | None, lyrics_excerpt: str) -> dict:
         """Ask Claude whether and when to talk over the current song's ending, and what to say.
 
-        Returns {"moment", "reason", "drop_in", "start_seconds", "window_seconds", "line"}.
+        Returns {"moment", "reason", "drop_in", "moment_start_seconds", "moment_end_seconds",
+        "start_seconds", "line"}.
         """
         duration = current["duration_ms"] / 1000
         topic = prompts.DROP_IN_TOPICS[self.lines_said % len(prompts.DROP_IN_TOPICS)]
@@ -100,7 +125,8 @@ class RJWriter:
             max_tokens=4000,
         )
         if response.stop_reason == "refusal":
-            return {"drop_in": False, "moment": "", "reason": "declined", "start_seconds": 0, "window_seconds": 0, "line": ""}
+            return {"drop_in": False, "moment": "", "reason": "declined", "moment_start_seconds": 0,
+                    "moment_end_seconds": 0, "start_seconds": 0, "line": ""}
         plan = json.loads(next(b.text for b in response.content if b.type == "text"))
         if plan["drop_in"] and plan["line"]:
             self.history.append(plan["line"])

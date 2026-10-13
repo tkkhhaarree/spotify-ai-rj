@@ -19,7 +19,7 @@ from dotenv import load_dotenv
 from make_test_playlist import PLAYLIST_NAME
 from rj import lyrics
 from rj.spotify_client import get_spotify
-from rj.writer import RJWriter
+from rj.writer import RJWriter, fit_drop_in
 
 END_MARGIN_S = 12  # the RJ must have finished this long before the song ends
 
@@ -81,8 +81,9 @@ def main() -> None:
             summary.append((title, "skip"))
             continue
 
-        start, window = plan["start_seconds"], plan["window_seconds"]
-        print(f"    drop in at {lyrics.mmss(start)} over a {window:.0f}s moment ({took:.1f}s to plan)")
+        m_start, m_end, start = plan["moment_start_seconds"], plan["moment_end_seconds"], plan["start_seconds"]
+        print(f"    moment {lyrics.mmss(m_start)}–{lyrics.mmss(m_end)}, RJ in at {lyrics.mmss(start)} "
+              f"({start - m_start:.1f}s into it) ({took:.1f}s to plan)")
         print(f"    moment: {plan['moment']}")
         print(f"    why:    {plan['reason']}")
         print(f"    🎙️  {plan['line']}")
@@ -93,15 +94,14 @@ def main() -> None:
             speech = len(audio) / sr
             path = f"samples/dropins/{i + 1:02d}.wav"
             sf.write(path, audio, sr)
+            start, note = fit_drop_in(plan, speech)
             ends = start + speech
-            problems = []
-            if speech > window + 1.5:
-                problems.append(f"speech {speech:.1f}s is longer than the {window:.0f}s moment")
+            problems = [note] if note else []
             if ends > duration - END_MARGIN_S:
                 problems.append(f"ends at {lyrics.mmss(ends)}, too close to the song's end")
             verdict = "; ".join(problems) or "ok"
-            print(f"    voiced: {speech:.1f}s, ends at {lyrics.mmss(ends)} → {verdict}   ({path})")
-        summary.append((title, f"drop-in at {lyrics.mmss(start)} ({verdict})"))
+            print(f"    voiced: {speech:.1f}s, RJ in at {lyrics.mmss(start)}, ends at {lyrics.mmss(ends)} → {verdict}   ({path})")
+        summary.append((title, f"RJ in at {lyrics.mmss(start)} ({verdict})"))
 
     print("\nSummary")
     for title, result in summary:

@@ -4,8 +4,8 @@ Developer-side choices on purpose (not user settings). Mirrors android/.../rj/St
 """
 
 NAME = "Midnight Amp"
-FREQUENCY = "88.8 FM"
-FREQUENCY_SPOKEN = "eighty-eight point eight"  # how the voice should say it
+FREQUENCY = "98.8 FM"
+FREQUENCY_SPOKEN = "ninety-eight point eight"  # how the voice should say it
 FORMAT = "classic rock and rock 'n' roll from the 70s, 80s and 90s"
 TAGLINES = [
     "Loud after dark.",

@@ -25,14 +25,14 @@ from phase2 import next_in_queue
 from rj import lyrics
 from rj.spotify_client import SpotifyLoginExpired, describe, get_spotify
 from rj.voice import RJVoice
-from rj.writer import RJWriter
+from rj.writer import RJWriter, fit_drop_in
 
 DROPIN_DUCK = 0.70  # Spotify volume while the RJ talks over a song that's still going (fraction of normal)
 DIP_SECONDS = 0.6  # how fast the music dips as he comes in
 RISE_SECONDS = 1.5  # how fast it comes back up after his last word
 END_MARGIN_S = 10  # a drop-in must finish at least this long before the song ends
 JUMP_LEAD_S = 8  # --jump: land this long before the drop-in
-JUMP_AFTER_S = 4  # --jump: keep listening this long after the drop-in, then skip to the next song
+JUMP_AFTER_S = 5  # --jump: keep listening this long after the drop-in, then skip to the next song
 
 
 def log(msg: str) -> None:
@@ -65,6 +65,8 @@ def plan_for(sp, writer: RJWriter, voice: RJVoice, track: dict) -> dict:
     if plan["drop_in"]:
         audio, sr = voice.synth(plan["line"])
         plan.update(audio=audio, sr=sr, speech=len(audio) / sr)
+        plan["claude_start"] = plan["start_seconds"]
+        plan["start_seconds"], plan["timing_note"] = fit_drop_in(plan, plan["speech"])
         if plan["start_seconds"] + plan["speech"] > duration - END_MARGIN_S:
             plan["drop_in"] = False
             plan["reason"] = f"line ({plan['speech']:.1f}s) would run too close to the end of the song"
@@ -126,8 +128,11 @@ def main() -> None:
                     except Exception as e:  # network hiccup etc.: just no drop-in this time
                         plan = {"drop_in": False, "reason": f"planning failed ({type(e).__name__})"}
                     if plan["drop_in"]:
-                        log(f"   plan: drop in at {lyrics.mmss(plan['start_seconds'])} for {plan['speech']:.1f}s "
+                        log(f"   plan: moment {lyrics.mmss(plan['moment_start_seconds'])}–{lyrics.mmss(plan['moment_end_seconds'])}, "
+                            f"RJ in at {lyrics.mmss(plan['start_seconds'])} for {plan['speech']:.1f}s "
                             f"(planned in {plan.get('plan_s', 0):.1f}s) · {plan['moment']}")
+                        if plan.get("timing_note"):
+                            log(f"   timing: Claude said {lyrics.mmss(plan['claude_start'])}, {plan['timing_note']}")
                         if progress > plan["start_seconds"] - 1:
                             log("   …but that moment has already passed; no drop-in on this song")
                             plan["drop_in"] = False

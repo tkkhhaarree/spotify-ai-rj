@@ -57,6 +57,10 @@ Pick the moment from the timed lyrics below:
   emotional passages, the one big lyric moment people wait for, and the final stretch of the song.
 - If nothing in this ending suits talking over, don't drop in. Silence is a fine answer.
 
+Timing within the moment: don't come in the instant it begins. Let it land first, a few seconds in
+(for a repeating hook or chant, let it go round once), then talk over the middle of it, and finish
+before it ends.
+
 Length: keep it short, usually 5 to 10 seconds (about 3 words per second, so roughly 15 to 30 words).
 That's a guideline, not a hard rule: go a little longer only if the moment is long and the line really
 earns it. Never longer than the moment. Longer talk belongs in the break between songs.
@@ -75,9 +79,10 @@ DROP_IN_SONG = "Playing now: {current}, {duration:.0f} seconds long."
 DROP_IN_UPCOMING = "Coming up after it: {upcoming}."
 DROP_IN_LYRICS = "Timed lyrics for the end of the song (minutes:seconds):\n{excerpt}"
 DROP_IN_TIMING_RULES = (
-    "Rules: start no earlier than {earliest:.0f}s, and finish talking by {latest:.0f}s at the latest. "
-    "Give start_seconds as seconds from the start of the song (for example 3:24.5 is 204.5), and "
-    "window_seconds as how long the moment you're talking over lasts."
+    "Rules: start talking no earlier than {earliest:.0f}s, and finish by {latest:.0f}s at the latest. "
+    "Give moment_start_seconds and moment_end_seconds for when the moment you picked begins and ends, and "
+    "start_seconds for when you start talking (a few seconds after the moment begins). All in seconds from "
+    "the start of the song (for example 3:24.5 is 204.5)."
 )
 DROP_IN_TOPIC = "If you drop in, suggested topic: {topic}. It doesn't need to mention the song at all."
 DROP_IN_NO_NEXT_SONG = "Don't introduce the next song this time; that's for the break between songs."
@@ -88,11 +93,12 @@ DROP_IN_SCHEMA = {
         "moment": {"type": "string", "description": "What's happening in the song at the chosen moment."},
         "reason": {"type": "string", "description": "Why this moment works, or why you're staying quiet."},
         "drop_in": {"type": "boolean"},
-        "start_seconds": {"type": "number", "description": "When to start talking, in seconds from the song's start (0 if not dropping in)."},
-        "window_seconds": {"type": "number", "description": "How long the chosen moment lasts (0 if not dropping in)."},
+        "moment_start_seconds": {"type": "number", "description": "When the chosen moment begins, in seconds from the song's start (0 if not dropping in)."},
+        "moment_end_seconds": {"type": "number", "description": "When the chosen moment ends (0 if not dropping in)."},
+        "start_seconds": {"type": "number", "description": "When you start talking: a few seconds after the moment begins (0 if not dropping in)."},
         "line": {"type": "string", "description": "Exactly what you'll say on air (empty if not dropping in)."},
     },
-    "required": ["moment", "reason", "drop_in", "start_seconds", "window_seconds", "line"],
+    "required": ["moment", "reason", "drop_in", "moment_start_seconds", "moment_end_seconds", "start_seconds", "line"],
     "additionalProperties": False,
 }
 

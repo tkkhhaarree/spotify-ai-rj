@@ -306,6 +306,7 @@ Secrets go in a local `.env` file that is **never committed**.
 - 🐛 **"Morning" after midnight:** the part of day treated 00:00–11:59 as "morning", which explains the "before coffee" joke at 12:32 a.m. Now 00:00–04:59 is "late night, after midnight".
 - **Android** `RJWriter.kt` mirrors the new `PERSONA` + `SWITCHOVER_GUIDE`, the neutral wording and the late-night fix (builds; not yet installed on the phone).
 - Live check: drop-in 24 words (~8s) on Tubthumping's chant with a time check; switchover 61 words (~18s) introducing Rebel Yell with a station ID and tagline.
+- **Drop-in timing within the moment (user):** don't come in the instant the hook starts; let it land and talk over the middle. The guide now says so ("for a repeating hook, let it go round once"). The schema now returns **`moment_start_seconds` / `moment_end_seconds` / `start_seconds`** (replacing the ambiguous `window_seconds`). `fit_drop_in()` in `rj/writer.py` checks it against the voiced line's real length: at least `SETTLE_IN_S` = 2.5s into the moment, moved earlier if the line would overrun the moment's end, with a note when adjusted. The logs show "moment A–B, RJ in at X". Dry run: he came in **2.5–13.8s into each moment**, and all lines finished inside it (no adjustments needed). Note: Song 2 wasn't skipped this run (picked 1:24–1:46); Claude's picks vary a little between runs.
 
 ## 8. Learning notes (AI/ML voice)
 
