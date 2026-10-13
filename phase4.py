@@ -16,16 +16,18 @@ import concurrent.futures
 import sys
 import time
 
+import requests
+import spotipy
 from dotenv import load_dotenv
 
 import phase3
 from phase2 import next_in_queue
 from rj import lyrics
-from rj.spotify_client import describe, get_spotify
+from rj.spotify_client import SpotifyLoginExpired, describe, get_spotify
 from rj.voice import RJVoice
 from rj.writer import RJWriter
 
-DROPIN_DUCK = 0.65  # Spotify volume while the RJ talks over a song that's still going (fraction of normal)
+DROPIN_DUCK = 0.70  # Spotify volume while the RJ talks over a song that's still going (fraction of normal)
 DIP_SECONDS = 0.6  # how fast the music dips as he comes in
 RISE_SECONDS = 1.5  # how fast it comes back up after his last word
 END_MARGIN_S = 10  # a drop-in must finish at least this long before the song ends
@@ -100,74 +102,81 @@ def main() -> None:
 
     try:
         while True:
-            playback = sp.current_playback()
-            track = playback.get("item") if playback else None
-            if not track or track.get("type") != "track" or not playback["is_playing"]:
-                time.sleep(1)
-                continue
+            try:
+                playback = sp.current_playback()
+                track = playback.get("item") if playback else None
+                if not track or track.get("type") != "track" or not playback["is_playing"]:
+                    time.sleep(1)
+                    continue
 
-            if track["id"] != current_id:
-                current_id, plan, dropped, switch = track["id"], None, False, None
-                log(f"♪ {describe(track)}  ({lyrics.mmss(track['duration_ms'] / 1000)[:-2]})")
-                future = planner.submit(plan_for, sp, writer, voice, track)
-                continue
+                if track["id"] != current_id:
+                    current_id, plan, dropped, switch = track["id"], None, False, None
+                    log(f"♪ {describe(track)}  ({lyrics.mmss(track['duration_ms'] / 1000)[:-2]})")
+                    future = planner.submit(plan_for, sp, writer, voice, track)
+                    continue
 
-            duration = track["duration_ms"] / 1000
-            progress = playback["progress_ms"] / 1000
+                duration = track["duration_ms"] / 1000
+                progress = playback["progress_ms"] / 1000
 
-            # The plan just finished in the background.
-            if plan is None and future is not None and future.done():
-                try:
-                    plan = future.result()
-                except Exception as e:  # network hiccup etc.: just no drop-in this time
-                    plan = {"drop_in": False, "reason": f"planning failed ({type(e).__name__})"}
-                if plan["drop_in"]:
-                    log(f"   plan: drop in at {lyrics.mmss(plan['start_seconds'])} for {plan['speech']:.1f}s "
-                        f"(planned in {plan.get('plan_s', 0):.1f}s) · {plan['moment']}")
-                    if progress > plan["start_seconds"] - 1:
-                        log("   …but that moment has already passed; no drop-in on this song")
-                        plan["drop_in"] = False
-                    elif jump:
-                        sp.seek_track(int(max(plan["start_seconds"] - JUMP_LEAD_S, 0) * 1000))
-                        log(f"   (jumped to {lyrics.mmss(max(plan['start_seconds'] - JUMP_LEAD_S, 0))})")
-                        time.sleep(0.5)
+                # The plan just finished in the background.
+                if plan is None and future is not None and future.done():
+                    try:
+                        plan = future.result()
+                    except Exception as e:  # network hiccup etc.: just no drop-in this time
+                        plan = {"drop_in": False, "reason": f"planning failed ({type(e).__name__})"}
+                    if plan["drop_in"]:
+                        log(f"   plan: drop in at {lyrics.mmss(plan['start_seconds'])} for {plan['speech']:.1f}s "
+                            f"(planned in {plan.get('plan_s', 0):.1f}s) · {plan['moment']}")
+                        if progress > plan["start_seconds"] - 1:
+                            log("   …but that moment has already passed; no drop-in on this song")
+                            plan["drop_in"] = False
+                        elif jump:
+                            sp.seek_track(int(max(plan["start_seconds"] - JUMP_LEAD_S, 0) * 1000))
+                            log(f"   (jumped to {lyrics.mmss(max(plan['start_seconds'] - JUMP_LEAD_S, 0))})")
+                            time.sleep(0.5)
+                            continue
+                    else:
+                        log(f"   no drop-in: {plan['reason']}")
+                        if jump:
+                            log("   (test mode: skipping to the next song)")
+                            time.sleep(2)
+                            sp.next_track()
+                            time.sleep(1)
+                            continue
+
+                # Drop in at the planned moment.
+                if plan and plan["drop_in"] and not dropped:
+                    until = plan["start_seconds"] - DIP_SECONDS - progress
+                    if until <= 3:
+                        time.sleep(max(until, 0))  # fine-grained wait for the exact moment
+                        drop_in(sp, voice, plan, playback)
+                        dropped = True
+                        log("   drop-in done; the song plays out, next song starts clean")
+                        if jump:
+                            time.sleep(4)
+                            sp.next_track()
+                            time.sleep(1)
                         continue
-                else:
-                    log(f"   no drop-in: {plan['reason']}")
-                    if jump:
-                        log("   (test mode: skipping to the next song)")
-                        time.sleep(2)
-                        sp.next_track()
-                        time.sleep(1)
+
+                # No drop-in on this song: fall back to the phase-3 switchover link.
+                if plan and not plan["drop_in"] and not jump:
+                    remaining = duration - progress
+                    if switch is None and remaining <= phase3.LEAD_SECONDS:
+                        switch = phase3.prepare(sp, writer, voice, track) or {}
+                        continue
+                    if switch and remaining <= phase3.TALK_OVER:
+                        phase3.on_air(sp, voice, switch, playback)
+                        switch = {}
                         continue
 
-            # Drop in at the planned moment.
-            if plan and plan["drop_in"] and not dropped:
-                until = plan["start_seconds"] - DIP_SECONDS - progress
-                if until <= 3:
-                    time.sleep(max(until, 0))  # fine-grained wait for the exact moment
-                    drop_in(sp, voice, plan, playback)
-                    dropped = True
-                    log("   drop-in done; the song plays out, next song starts clean")
-                    if jump:
-                        time.sleep(4)
-                        sp.next_track()
-                        time.sleep(1)
-                    continue
-
-            # No drop-in on this song: fall back to the phase-3 switchover link.
-            if plan and not plan["drop_in"] and not jump:
-                remaining = duration - progress
-                if switch is None and remaining <= phase3.LEAD_SECONDS:
-                    switch = phase3.prepare(sp, writer, voice, track) or {}
-                    continue
-                if switch and remaining <= phase3.TALK_OVER:
-                    phase3.on_air(sp, voice, switch, playback)
-                    switch = {}
-                    continue
-
-            near = plan and plan["drop_in"] and not dropped and plan["start_seconds"] - progress < 6
-            time.sleep(0.25 if near else 1.0)
+                near = plan and plan["drop_in"] and not dropped and plan["start_seconds"] - progress < 6
+                time.sleep(0.25 if near else 1.0)
+            except SpotifyLoginExpired:
+                raise
+            except (requests.RequestException, spotipy.SpotifyException) as e:
+                # A network blip or Spotify hiccup must never freeze or end the show.
+                log(f"   ⚠ Spotify unreachable ({type(e).__name__}); retrying in 3s")
+                time.sleep(3)
     except KeyboardInterrupt:
         print("\nOff air. 👋")
     finally:

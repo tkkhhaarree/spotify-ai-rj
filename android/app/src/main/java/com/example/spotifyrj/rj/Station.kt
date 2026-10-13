@@ -22,5 +22,5 @@ object Station {
     const val TAGLINE_EVERY = 2
 
     /** Give the exact time on one link in this many (other links only get the part of day). */
-    const val TIME_CHECK_EVERY = 4
+    const val TIME_CHECK_EVERY = 6
 }

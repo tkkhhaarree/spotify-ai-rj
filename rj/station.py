@@ -15,4 +15,4 @@ TAGLINES = [
 
 STATION_ID_EVERY = 3  # mention the station on about one link in this many
 TAGLINE_EVERY = 2  # of those station mentions, use a tagline on one in this many
-TIME_CHECK_EVERY = 4  # give the exact time on one link in this many
+TIME_CHECK_EVERY = 6  # give the exact time on one link in this many
