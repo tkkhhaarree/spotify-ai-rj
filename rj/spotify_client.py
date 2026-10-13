@@ -11,6 +11,8 @@ SCOPES = [
     "user-modify-playback-state",
     "user-read-currently-playing",
     "user-read-private",  # lets us confirm the account is Premium
+    "playlist-read-private",
+    "playlist-modify-private",  # for creating test playlists
 ]
 
 
