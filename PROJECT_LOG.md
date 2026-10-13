@@ -278,6 +278,12 @@ Secrets go in a local `.env` file that is **never committed**.
 - Pushed to the **private** repo **https://github.com/tkkhhaarree/spotify-ai-rj** (unauthenticated API returns 404).
 - To rebuild from a fresh clone: copy `.env.example` to `.env` and fill it in, create the venv + `pip install -r requirements.txt`, download the Kokoro model files into `models/` (PC), and `adb push` the sherpa-onnx Kokoro files to the phone (see the Android step 2 notes).
 
+### 2026-10-13 (cont.): The RJ gets a radio station, Midnight Amp 88.8 FM
+- Real RJs do more than introduce songs: they belong to a station and drop its name and tagline now and then. Picked from a shortlist: **Midnight Amp 88.8 FM**, a fictional late-night station for 70s–90s rock and rock 'n' roll. Taglines: "Loud after dark." / "The amps stay warm all night." / "Rock 'n' roll, after hours." The RJ (RJ Nova, Michael's voice) is its late-night host. Other RJs and stations with different themes may come later.
+- **Developer-side, not user settings** (user decision): station details and how often things happen live in code, in `rj/station.py` (PC) and `rj/Station.kt` (Android), which mirror each other. Station ID on about **1 link in 3** (`STATION_ID_EVERY`), with a tagline on **half** of those (`TAGLINE_EVERY`, rotating through the list). Time check **1 in 4** (`TIME_CHECK_EVERY`). The **"Time check" slider was removed from Settings** for the same reason.
+- How it works: like the time check, the writer tells Claude per link either "work in a station ID (with/without the tagline …)" or "don't mention the station name in this link". The persona now places RJ Nova on the station and asks for the frequency in words ("eighty-eight point eight") so the TTS reads it naturally. Off-genre songs: "just roll with it".
+- PC test of 6 links: station ID with tagline on link 2 ("Midnight Amp, eighty-eight point eight, loud after dark."), station ID plus time check on link 5, and none on the others. ✅
+
 ## 8. Learning notes (AI/ML voice)
 
 *Fill in as we go. Topics to cover:*

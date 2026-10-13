@@ -31,11 +31,6 @@ class RJSettings(context: Context) {
     /** Start writing + voicing the link this many seconds before the song ends. */
     var leadSeconds: Float by FloatPref("lead_s", BuildConfig.RJ_PHONE_LEAD_SECONDS)
 
-    /** Give the exact time only on every Nth link. */
-    var timeCheckEvery: Int
-        get() = prefs.getInt("time_check_every", 4)
-        set(value) = prefs.edit().putInt("time_check_every", value).apply()
-
     /** Which Claude model writes the links. */
     var model: String
         get() = prefs.getString("model", BuildConfig.RJ_MODEL) ?: BuildConfig.RJ_MODEL

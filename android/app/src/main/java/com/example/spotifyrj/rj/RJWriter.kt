@@ -19,11 +19,13 @@ class RJWriter(private val settings: RJSettings) {
         .build()
     private val history = mutableListOf<String>() // recent lines, so the RJ doesn't repeat themselves
     private var linksWritten = 0
+    private var stationIdsGiven = 0
+    private var taglinesUsed = 0
 
     suspend fun writeLink(ended: Track?, upcoming: Track): String = withContext(Dispatchers.IO) {
         val now = LocalDateTime.now()
         val parts = mutableListOf<String>()
-        if (linksWritten % settings.timeCheckEvery.coerceAtLeast(1) == 0) {
+        if (linksWritten % Station.TIME_CHECK_EVERY == 0) {
             parts += "Local time: ${now.format(DateTimeFormatter.ofPattern("EEEE hh:mm a"))}. " +
                 "You may give a quick time check if it fits naturally."
         } else {
@@ -36,6 +38,7 @@ class RJWriter(private val settings: RJSettings) {
             parts += "It's ${now.format(DateTimeFormatter.ofPattern("EEEE"))} $partOfDay " +
                 "(background only: don't mention the time, day, or the weekend in this link)."
         }
+        parts += stationIdInstruction()
         linksWritten++
         if (ended != null) parts += "The song that just finished: ${describe(ended)}."
         parts += "The song coming up next: ${describe(upcoming)}."
@@ -65,13 +68,35 @@ class RJWriter(private val settings: RJSettings) {
         line
     }
 
+    /**
+     * Real RJs drop the station name now and then, not every break. We decide which links
+     * carry a station ID (and which of those also get a tagline) so it stays occasional.
+     */
+    private fun stationIdInstruction(): String {
+        if (linksWritten % Station.STATION_ID_EVERY != 1) {
+            return "Don't mention the station name in this link."
+        }
+        val useTagline = stationIdsGiven % Station.TAGLINE_EVERY == 0
+        stationIdsGiven++
+        if (!useTagline) {
+            return "Work in a quick, natural station ID in this link " +
+                "(for example \"you're on ${Station.NAME}, ${Station.FREQUENCY_SPOKEN}\"). No tagline this time."
+        }
+        val tagline = Station.TAGLINES[taglinesUsed++ % Station.TAGLINES.size]
+        return "Work in a natural station ID in this link, using the station's tagline \"$tagline\" " +
+            "(say it as written; it can open or close the link)."
+    }
+
     private fun describe(t: Track) = "\"${t.name}\" by ${t.artists} (album \"${t.album}\", ${t.year})"
 
     companion object {
         // Same persona as rj/writer.py.
         val PERSONA = """
-            You are "RJ Nova", the host of a late-night music radio show playing to a single listener.
-            Between songs you speak one short link, like a real radio jockey.
+            You are "RJ Nova", the late-night host on ${Station.NAME} ${Station.FREQUENCY}, a fictional radio
+            station playing ${Station.FORMAT}. You're on air for a single listener.
+            Between songs you speak one short link, like a real radio jockey. If a song from outside the
+            station's usual era or genre comes up, just roll with it.
+            When you mention the frequency, say it in words: "${Station.FREQUENCY_SPOKEN}".
 
             Style:
             - 2 to 4 sentences, about 10-20 seconds when spoken aloud. Never longer.

@@ -5,10 +5,13 @@ from datetime import datetime
 
 import anthropic
 
-TIME_CHECK_EVERY = 4  # like a real RJ, give the time only now and then, not in every link
+from rj import station
 
-PERSONA = """You are "RJ Nova", the host of a late-night music radio show playing to a single listener.
-Between songs you speak one short link, like a real radio jockey.
+PERSONA = f"""You are "RJ Nova", the late-night host on {station.NAME} {station.FREQUENCY}, a fictional radio
+station playing {station.FORMAT}. You're on air for a single listener.
+Between songs you speak one short link, like a real radio jockey. If a song from outside the
+station's usual era or genre comes up, just roll with it.
+When you mention the frequency, say it in words: "{station.FREQUENCY_SPOKEN}".
 
 Style:
 - 2 to 4 sentences, about 10-20 seconds when spoken aloud. Never longer.
@@ -38,14 +41,31 @@ class RJWriter:
         self.model = os.environ.get("RJ_MODEL", "claude-opus-5-5")
         self.history: list[str] = []  # recent lines, so the RJ doesn't repeat themselves
         self.links_written = 0
+        self.station_ids_given = 0
+        self.taglines_used = 0
+
+    def _station_id_instruction(self) -> str:
+        """Real RJs drop the station name now and then, not every break; we pick which links do."""
+        if self.links_written % station.STATION_ID_EVERY != 1:
+            return "Don't mention the station name in this link."
+        use_tagline = self.station_ids_given % station.TAGLINE_EVERY == 0
+        self.station_ids_given += 1
+        if not use_tagline:
+            return ("Work in a quick, natural station ID in this link "
+                    f'(for example "you\'re on {station.NAME}, {station.FREQUENCY_SPOKEN}"). No tagline this time.')
+        tagline = station.TAGLINES[self.taglines_used % len(station.TAGLINES)]
+        self.taglines_used += 1
+        return (f'Work in a natural station ID in this link, using the station\'s tagline "{tagline}" '
+                "(say it as written; it can open or close the link).")
 
     def write_link(self, ended: dict | None, upcoming: dict) -> str:
         now = datetime.now()
-        if self.links_written % TIME_CHECK_EVERY == 0:
+        if self.links_written % station.TIME_CHECK_EVERY == 0:
             parts = [f"Local time: {now:%A %I:%M %p}. You may give a quick time check if it fits naturally."]
         else:
             part_of_day = "morning" if now.hour < 12 else "afternoon" if now.hour < 17 else "evening" if now.hour < 21 else "night"
             parts = [f"It's {now:%A} {part_of_day} (background only: don't mention the time, day, or the weekend in this link)."]
+        parts.append(self._station_id_instruction())
         self.links_written += 1
         if ended:
             parts.append(f"The song that just finished: {_describe(ended)}.")

@@ -107,11 +107,6 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
 
         Section("Writing")
         key(generation) {
-            SliderSetting(
-                label = "Time check", unit = "every Nth link", initial = settings.timeCheckEvery.toFloat(),
-                range = 1f..10f, step = 1f, decimals = 0,
-                help = "1 = every link mentions the time.",
-            ) { settings.timeCheckEvery = it.roundToInt() }
             ModelPicker(settings)
         }
 
