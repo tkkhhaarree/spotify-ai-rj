@@ -49,8 +49,9 @@ Pick the moment from the timed lyrics below:
   emotional passages, the one big lyric moment people wait for, and the final stretch of the song.
 - If nothing in this ending suits talking over, don't drop in. Silence is a fine answer.
 
-How long to talk: 5 to 15 seconds (about 3 words per second, so roughly 15 to 45 words), depending on the
-mood and on how long the moment lasts. Never longer than the moment.
+How long to talk: keep it short, usually 5 to 10 seconds (about 3 words per second, so roughly 15 to 30
+words). That's a guideline, not a hard rule: go a little longer only if the moment is long and the line
+really earns it. Never longer than the moment. (The breaks between songs are where longer talk belongs.)
 Don't recite the lyrics; a few words of the hook in passing is fine."""
 
 
