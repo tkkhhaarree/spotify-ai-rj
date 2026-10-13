@@ -36,15 +36,27 @@ def log(msg: str) -> None:
     print(f"{time.strftime('%H:%M:%S')}  {msg}")
 
 
+_prefetcher = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+
+
+def prefetch(track: dict) -> None:
+    """Fetch (and cache) a track's timed lyrics in the background, ahead of time."""
+    _prefetcher.submit(lyrics.fetch, track["name"], track["artists"][0]["name"], track["album"]["name"],
+                       track["duration_ms"] / 1000, track["id"])
+
+
 def plan_for(sp, writer: RJWriter, voice: RJVoice, track: dict) -> dict:
     """Runs in the background: timed lyrics → Claude's plan → voiced line."""
     duration = track["duration_ms"] / 1000
     artist = track["artists"][0]["name"]
-    lines = lyrics.fetch(track["name"], artist, track["album"]["name"], duration)
+    lines, status = lyrics.fetch(track["name"], artist, track["album"]["name"], duration, track["id"])
     if not lines:
-        return {"track_id": track["id"], "drop_in": False, "reason": "no timed lyrics for this version"}
+        return {"track_id": track["id"], "drop_in": False, "reason": status}
+    upcoming = next_in_queue(sp)
+    if upcoming:  # warm the lyrics cache for the next song while this one plays
+        prefetch(upcoming)
     t0 = time.monotonic()
-    plan = writer.plan_drop_in(track, next_in_queue(sp), lyrics.ending_excerpt(lines, duration))
+    plan = writer.plan_drop_in(track, upcoming, lyrics.ending_excerpt(lines, duration))
     plan["track_id"] = track["id"]
     plan["plan_s"] = time.monotonic() - t0
     if plan["drop_in"]:
@@ -160,6 +172,7 @@ def main() -> None:
         print("\nOff air. 👋")
     finally:
         planner.shutdown(wait=False, cancel_futures=True)
+        _prefetcher.shutdown(wait=False, cancel_futures=True)
 
 
 if __name__ == "__main__":

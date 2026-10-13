@@ -62,10 +62,10 @@ def main() -> None:
         title = f"{track['name']} — {track['artists'][0]['name']} ({lyrics.mmss(duration)[:-2]})"
         print(f"\n{i + 1:2d}. {title}")
 
-        lines = lyrics.fetch(track["name"], track["artists"][0]["name"], track["album"]["name"], duration)
+        lines, status = lyrics.fetch(track["name"], track["artists"][0]["name"], track["album"]["name"], duration, track["id"])
         if not lines:
-            print("    no timed lyrics for this version → no drop-in (switchover link as usual)")
-            summary.append((title, "no lyrics"))
+            print(f"    {status} → no drop-in (switchover link as usual)")
+            summary.append((title, status))
             continue
 
         t0 = time.monotonic()
