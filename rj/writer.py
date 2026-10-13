@@ -135,6 +135,8 @@ class RJWriter:
             "(for example 3:24.5 is 204.5), and window_seconds as how long the moment you're talking over lasts."
         )
         parts.append(f"If you drop in, suggested topic: {topic}. It doesn't need to mention the song at all.")
+        if "next song" not in topic:
+            parts.append("Don't introduce the next song this time; that's for the break between songs.")
         parts += self._recent_lines()
 
         response = self.client.beta.messages.create(
