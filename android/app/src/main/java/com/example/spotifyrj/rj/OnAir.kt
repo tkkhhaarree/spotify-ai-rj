@@ -9,6 +9,10 @@ import com.example.spotifyrj.spotify.SpotifySessionExpired
 import com.example.spotifyrj.spotify.Track
 import com.k2fsa.sherpa.onnx.GeneratedAudio
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -59,6 +63,21 @@ class OnAir(
 
     /** How long it takes to get song B playing (Spotify round trips); learned per transition. */
     private var startLatencyMs = 1000L
+
+    /** For position checks we won't wait on: a slow request finishes here, unwatched. */
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * A playback reading and when it was true (the request's midpoint), or null if Spotify took longer
+     * than [maxMs]. On a slow network a late answer is worse than none: by the time it arrives the moment
+     * has passed, so callers time things from the last reading and the phone's clock instead.
+     */
+    private suspend fun quickPlayback(maxMs: Long): Pair<Playback?, Long>? {
+        val before = SystemClock.elapsedRealtime()
+        val request = background.async { api.playback() }
+        val reading = withTimeoutOrNull(maxMs) { request.await() } ?: return null
+        return reading to (before + SystemClock.elapsedRealtime()) / 2
+    }
 
     /** A voiced drop-in, ready to go. [startS] is when he starts talking, seconds into the song. */
     private class DropIn(
@@ -115,7 +134,9 @@ class OnAir(
         try {
             while (isActive) {
                 try {
+                    val pollStart = SystemClock.elapsedRealtime()
                     val playback = api.playback()
+                    val readAtMs = (pollStart + SystemClock.elapsedRealtime()) / 2 // when this reading was true
                     val track = playback?.track
                     if (playback == null || track == null || !playback.isPlaying) {
                         delay(POLL_SLOW_MS)
@@ -131,7 +152,7 @@ class OnAir(
                         val late = switchJob?.takeIf { it.isCompleted && !it.isCancelled }?.await() ?: switch
                         if (currentId != null && !done && kind == Moment.TALK_BREAK && late?.nextId == track.id) {
                             log("talk break for '${track.name}' missed its moment; running it now")
-                            goOnAir(late.copy(pauseSongA = true, overlapMs = null), playback, alreadyChanged = true)
+                            goOnAir(late.copy(pauseSongA = true, overlapMs = null), playback, readAtMs, alreadyChanged = true)
                         }
                         planJob?.cancel()
                         switchJob?.cancel()
@@ -185,7 +206,7 @@ class OnAir(
                                 }
                             }
                         } else if (ready != null && ready.startS - progressS <= 3) {
-                            dropIn(ready, playback)
+                            dropIn(ready, playback, readAtMs)
                             done = true
                             status("♪ ${track.name} — ${track.artists}")
                             log("drop-in done; the song plays out, next song starts clean")
@@ -256,7 +277,7 @@ class OnAir(
                                     // Ready too late to hit the post: run it as a normal link instead.
                                     val late = s.introS != null && remainingS < s.startBeforeEndS - LATE_S
                                     if (late) log("talk break ready late; normal link timing instead")
-                                    goOnAir(if (late) s.copy(pauseSongA = true, overlapMs = null) else s, playback, alreadyChanged = false)
+                                    goOnAir(if (late) s.copy(pauseSongA = true, overlapMs = null) else s, playback, readAtMs, alreadyChanged = false)
                                 } else {
                                     log("queue changed since the talk break was written; skipping it")
                                 }
@@ -418,14 +439,19 @@ class OnAir(
     // ── Running the moments ─────────────────────────────────────────────────
 
     /** Dip the music, say the line over the song, bring the music back up. */
-    private suspend fun dropIn(plan: DropIn, playback: Playback) {
+    private suspend fun dropIn(plan: DropIn, playback: Playback, readAtMs: Long) {
         val track = playback.track ?: return
-        // Time the start from a fresh position reading (it belongs to the request's midpoint).
-        val before = SystemClock.elapsedRealtime()
-        val fresh = api.playback()
-        val after = SystemClock.elapsedRealtime()
-        if (fresh?.track?.id != track.id) return
-        val voiceAt = (before + after) / 2 + (plan.startS * 1000).toLong() - fresh.progressMs
+        // Time the start from a fresh position reading if Spotify answers quickly; otherwise from the
+        // loop's last reading and the phone's clock (a slow answer would make him late).
+        var voiceAt = readAtMs + (plan.startS * 1000).toLong() - playback.progressMs
+        val fresh = quickPlayback(FRESH_READING_MAX_MS)
+        if (fresh == null) {
+            log("(Spotify slow to answer; timing from the last reading)")
+        } else {
+            val (reading, at) = fresh
+            if (reading?.track?.id != track.id) return
+            voiceAt = at + (plan.startS * 1000).toLong() - reading.progressMs
+        }
         delay(maxOf(voiceAt - DIP_MS - SystemClock.elapsedRealtime(), 0))
 
         val volume = playback.volumePercent
@@ -487,7 +513,7 @@ class OnAir(
      *
      * [alreadyChanged]: Spotify has already moved to song B, so pause it, talk, and restart it from the top.
      */
-    private suspend fun goOnAir(s: Switch, playback: Playback, alreadyChanged: Boolean) {
+    private suspend fun goOnAir(s: Switch, playback: Playback, readAtMs: Long, alreadyChanged: Boolean) {
         val track = playback.track ?: return
         val t0 = SystemClock.elapsedRealtime()
         fun log(event: String) = this.log("  [+%5dms] %s".format(Locale.US, SystemClock.elapsedRealtime() - t0, event))
@@ -499,13 +525,15 @@ class OnAir(
         try {
             // Re-measure where song A is right now, timing the request so network delay doesn't
             // throw off the end estimate (the progress reading belongs to the request's midpoint).
-            var songEnd = t0 + (track.durationMs - playback.progressMs)
+            var songEnd = readAtMs + (track.durationMs - playback.progressMs)
             if (!alreadyChanged) {
-                val before = SystemClock.elapsedRealtime()
-                val fresh = api.playback()
-                val after = SystemClock.elapsedRealtime()
-                if (fresh?.track?.id == track.id) {
-                    songEnd = (before + after) / 2 + (track.durationMs - fresh.progressMs)
+                // A slow answer would make him late (one ident started 7 s after the song ended when this
+                // check took ~8 s), so only use it if it comes back quickly.
+                val fresh = quickPlayback(FRESH_READING_MAX_MS)
+                if (fresh == null) {
+                    log("Spotify slow to answer; timing from the last reading")
+                } else if (fresh.first?.track?.id == track.id) {
+                    songEnd = fresh.second + (track.durationMs - fresh.first!!.progressMs)
                 }
                 // Come in exactly startBeforeEnd before song A's end (this is what makes the post land).
                 delay(maxOf(songEnd - (s.startBeforeEndS * 1000).toLong() - SystemClock.elapsedRealtime(), 0))
@@ -638,6 +666,7 @@ class OnAir(
         private const val MAX_INTRO_S = 25.0 // treat longer instrumental intros as "talk over the first 25 s"
         private const val IDENT_OVER_A_S = 3.5 // station ident: start this long before the song ends (songs often fade out)
         private const val PRECISE_START_S = 2.0 // hand over to goOnAir this long early; it waits for the exact moment
+        private const val FRESH_READING_MAX_MS = 1500L // a last-moment position check slower than this is ignored
         private const val LATE_S = 2.0 // a talk break this late can't hit the post any more
 
         // Test mode (the PC's --jump)
