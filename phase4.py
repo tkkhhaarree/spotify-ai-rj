@@ -1,15 +1,16 @@
-"""Phase 4: the RJ drops in near the end of songs, like real radio.
+"""Phase 4: a radio-style show. Each song ending gets one of four moments, dealt from a
+"format clock" (station.FORMAT_MIX, a shuffle bag so the mix holds every 10 songs):
 
-For each song, while it plays:
-  1. Fetch its timed lyrics and ask Claude for a moment near the end to talk over (a hook,
-     a chant, a closing chorus) plus what to say, then voice it. All in the background.
-  2. At that moment: dip Spotify, the RJ talks, bring Spotify back up. The song plays out.
-  3. Switchover: if he dropped in, the next song just starts. If there was no good moment
-     (no timed lyrics, or Claude chose silence), the phase-3 switchover link plays instead.
+  straight     the next song just starts, no talk
+  station_id   a short station ident as one song hands over to the next
+  talk_break   the RJ talks over the ending and the next song's intro, timed so his last word
+               lands as its vocals start ("hitting the post"; a normal link if we can't tell)
+  drop_in      the RJ talks over a closing hook (Claude picks the moment from timed lyrics);
+               if there's no good spot in this song, it becomes a talk break
 
 Usage:
     python phase4.py           # play your playlist normally; the RJ follows along
-    python phase4.py --jump    # test mode: skip to 8 s before each drop-in, then on to the next song
+    python phase4.py --jump    # test mode: skip ahead to each moment, then on to the next song
 """
 
 import concurrent.futures
@@ -22,7 +23,8 @@ from dotenv import load_dotenv
 
 import phase3
 from phase2 import next_in_queue
-from rj import lyrics
+from rj import lyrics, station
+from rj.format_clock import FormatClock
 from rj.spotify_client import SpotifyLoginExpired, describe, get_spotify
 from rj.voice import RJVoice
 from rj.writer import RJWriter, fit_drop_in
@@ -31,8 +33,22 @@ DROPIN_DUCK = 0.80  # Spotify volume while the RJ talks over a song that's still
 DIP_SECONDS = 0.6  # how fast the music dips as he comes in
 RISE_SECONDS = 1.5  # how fast it comes back up after his last word
 END_MARGIN_S = 10  # a drop-in must finish at least this long before the song ends
-JUMP_LEAD_S = 8  # --jump: land this long before the drop-in
-JUMP_AFTER_S = 5  # --jump: keep listening this long after the drop-in, then skip to the next song
+
+TALK_OVER_A_S = 10  # talk break: how much of the ending song the RJ talks over (aim)
+MIN_OVER_A_S, MAX_OVER_A_S = 2, 25  # ...whatever his line's real length turns out to be
+MAX_INTRO_S = 25  # treat longer instrumental intros as "talk over the first 25 s"
+IDENT_OVER_A_S = 1.5  # station ident: start this long before the song ends, finish over the next one
+
+JUMP_LEAD_S = 8  # --jump: land this long before a drop-in
+JUMP_AFTER_S = 5  # --jump: keep listening this long after a drop-in, then skip to the next song
+JUMP_TO_END_S = 50  # --jump: for the other moments, skip to this long before the song ends
+
+KIND_LABELS = {
+    "straight": "straight into the next song",
+    "station_id": "station ID",
+    "talk_break": "talk break",
+    "drop_in": "drop-in",
+}
 
 
 def log(msg: str) -> None:
@@ -42,25 +58,26 @@ def log(msg: str) -> None:
 _prefetcher = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 
 
-def prefetch(track: dict) -> None:
-    """Fetch (and cache) a track's timed lyrics in the background, ahead of time."""
-    _prefetcher.submit(lyrics.fetch, track["name"], track["artists"][0]["name"], track["album"]["name"],
-                       track["duration_ms"] / 1000, track["id"])
+def prefetch_next(sp) -> None:
+    """Fetch (and cache) the next song's timed lyrics in the background, ahead of time."""
+    def work():
+        upcoming = next_in_queue(sp)
+        if upcoming:
+            lyrics.fetch(upcoming["name"], upcoming["artists"][0]["name"], upcoming["album"]["name"],
+                         upcoming["duration_ms"] / 1000, upcoming["id"])
+    _prefetcher.submit(work)
 
 
-def plan_for(sp, writer: RJWriter, voice: RJVoice, track: dict) -> dict:
-    """Runs in the background: timed lyrics → Claude's plan → voiced line."""
+# ── Preparing each kind of moment (runs in the background) ───────────────────
+
+def plan_drop_in(sp, writer: RJWriter, voice: RJVoice, track: dict) -> dict:
+    """Timed lyrics → Claude's pick → voiced line."""
     duration = track["duration_ms"] / 1000
-    artist = track["artists"][0]["name"]
-    lines, status = lyrics.fetch(track["name"], artist, track["album"]["name"], duration, track["id"])
+    lines, status = lyrics.fetch(track["name"], track["artists"][0]["name"], track["album"]["name"], duration, track["id"])
     if not lines:
-        return {"track_id": track["id"], "drop_in": False, "reason": status}
-    upcoming = next_in_queue(sp)
-    if upcoming:  # warm the lyrics cache for the next song while this one plays
-        prefetch(upcoming)
+        return {"drop_in": False, "reason": status}
     t0 = time.monotonic()
-    plan = writer.plan_drop_in(track, upcoming, lyrics.ending_excerpt(lines, duration))
-    plan["track_id"] = track["id"]
+    plan = writer.plan_drop_in(track, next_in_queue(sp), lyrics.ending_excerpt(lines, duration))
     plan["plan_s"] = time.monotonic() - t0
     if plan["drop_in"]:
         audio, sr = voice.synth(plan["line"])
@@ -72,6 +89,45 @@ def plan_for(sp, writer: RJWriter, voice: RJVoice, track: dict) -> dict:
             plan["reason"] = f"line ({plan['speech']:.1f}s) would run too close to the end of the song"
     return plan
 
+
+def prepare_talk_break(sp, writer: RJWriter, voice: RJVoice, track: dict) -> dict | None:
+    """A switchover link, timed to hit the post when we know where the next song's vocals start."""
+    upcoming = next_in_queue(sp)
+    if not upcoming:
+        return None
+    up_lines, _ = lyrics.fetch(upcoming["name"], upcoming["artists"][0]["name"], upcoming["album"]["name"],
+                               upcoming["duration_ms"] / 1000, upcoming["id"])
+    intro = lyrics.first_vocal(up_lines)
+    t0 = time.monotonic()
+    if intro is not None and intro >= 1.5:
+        intro = min(intro, MAX_INTRO_S)
+        line = writer.write_link(track, upcoming, intro_s=intro, total_s=TALK_OVER_A_S + intro)
+    else:
+        intro = None  # unknown, or the vocals start straight away: a normal link
+        line = writer.write_link(track, upcoming)
+    audio, sr = voice.synth(line)
+    speech = len(audio) / sr
+    prepared = {"next_id": upcoming["id"], "next_name": upcoming["name"], "line": line, "audio": audio, "sr": sr,
+                "speech": speech, "intro": intro, "prep_s": time.monotonic() - t0}
+    if intro is not None:
+        # Start so he finishes `intro` seconds after this song ends: song B starts by itself at the
+        # end of song A, and its vocals come in just as he stops.
+        prepared["start_before_end"] = min(max(speech - intro, MIN_OVER_A_S), MAX_OVER_A_S)
+        prepared["overlap"], prepared["pause_song_a"] = 0.0, False
+    else:
+        prepared["start_before_end"] = phase3.TALK_OVER
+        prepared["overlap"], prepared["pause_song_a"] = None, True  # phase-3 behaviour
+    return prepared
+
+
+def prepare_ident(sp, idents: list[dict], count: int) -> dict:
+    ident = idents[count % len(idents)]
+    upcoming = next_in_queue(sp)
+    return {**ident, "next_id": upcoming["id"] if upcoming else "", "start_before_end": IDENT_OVER_A_S,
+            "overlap": 0.0, "pause_song_a": False}
+
+
+# ── Running the moments ──────────────────────────────────────────────────────
 
 def drop_in(sp, voice: RJVoice, plan: dict, playback: dict) -> None:
     """Dip the music, say the line over the song, bring the music back up."""
@@ -94,14 +150,21 @@ def main() -> None:
     writer = RJWriter()
     print("Loading voice...")
     voice = RJVoice()
-    planner = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    log("On air" + (" (test mode: jumping to each drop-in)" if jump else "") + ". Ctrl+C to stop.\n")
+    idents = []
+    for text in station.IDENTS:
+        audio, sr = voice.synth(text)
+        idents.append({"line": text, "audio": audio, "sr": sr})
+    worker = concurrent.futures.ThreadPoolExecutor(max_workers=1)  # Claude + voice, one job at a time
+    clock = FormatClock()
+    idents_played = 0
+    log("On air" + (" (test mode: jumping ahead to each moment)" if jump else "") + ". Ctrl+C to stop.\n")
 
     current_id = None
-    future = None  # the background plan for the current song
-    plan = None
-    dropped = False  # already dropped in on this song
-    switch = None  # prepared switchover link (only used when there's no drop-in)
+    kind = None  # what this song's ending gets
+    plan_future = plan = None  # drop-in
+    switch_future = switch = None  # talk break / station ID
+    done = False  # this song's moment has happened (or been given up)
+    jumped = False
 
     try:
         while True:
@@ -112,70 +175,100 @@ def main() -> None:
                     time.sleep(1)
                     continue
 
-                if track["id"] != current_id:
-                    current_id, plan, dropped, switch = track["id"], None, False, None
-                    log(f"♪ {describe(track)}  ({lyrics.mmss(track['duration_ms'] / 1000)[:-2]})")
-                    future = planner.submit(plan_for, sp, writer, voice, track)
-                    continue
-
                 duration = track["duration_ms"] / 1000
                 progress = playback["progress_ms"] / 1000
+                remaining = duration - progress
 
-                # The plan just finished in the background.
-                if plan is None and future is not None and future.done():
-                    try:
-                        plan = future.result()
-                    except Exception as e:  # network hiccup etc.: just no drop-in this time
-                        plan = {"drop_in": False, "reason": f"planning failed ({type(e).__name__})"}
-                    if plan["drop_in"]:
-                        log(f"   plan: moment {lyrics.mmss(plan['moment_start_seconds'])}–{lyrics.mmss(plan['moment_end_seconds'])}, "
-                            f"RJ in at {lyrics.mmss(plan['start_seconds'])} for {plan['speech']:.1f}s "
-                            f"(planned in {plan.get('plan_s', 0):.1f}s) · {plan['moment']}")
-                        if plan.get("timing_note"):
-                            log(f"   timing: Claude said {lyrics.mmss(plan['claude_start'])}, {plan['timing_note']}")
-                        if progress > plan["start_seconds"] - 1:
-                            log("   …but that moment has already passed; no drop-in on this song")
-                            plan["drop_in"] = False
-                        elif jump:
-                            sp.seek_track(int(max(plan["start_seconds"] - JUMP_LEAD_S, 0) * 1000))
-                            log(f"   (jumped to {lyrics.mmss(max(plan['start_seconds'] - JUMP_LEAD_S, 0))})")
-                            time.sleep(0.5)
+                if track["id"] != current_id:
+                    current_id, kind = track["id"], clock.next()
+                    plan_future = plan = switch_future = switch = None
+                    done = jumped = False
+                    log(f"♪ {describe(track)}  ({lyrics.mmss(duration)[:-2]})  → ending: {KIND_LABELS[kind]}")
+                    prefetch_next(sp)
+                    if kind == "drop_in":
+                        plan_future = worker.submit(plan_drop_in, sp, writer, voice, track)
+                    continue
+
+                # ── Drop-in ──
+                if kind == "drop_in" and not done:
+                    if plan is None and plan_future is not None and plan_future.done():
+                        try:
+                            plan = plan_future.result()
+                        except Exception as e:  # network hiccup etc.
+                            plan = {"drop_in": False, "reason": f"planning failed ({type(e).__name__})"}
+                        if plan["drop_in"] and progress > plan["start_seconds"] - 1:
+                            plan = {"drop_in": False, "reason": "that moment has already passed"}
+                        if plan["drop_in"]:
+                            log(f"   plan: moment {lyrics.mmss(plan['moment_start_seconds'])}–{lyrics.mmss(plan['moment_end_seconds'])}, "
+                                f"RJ in at {lyrics.mmss(plan['start_seconds'])} for {plan['speech']:.1f}s "
+                                f"(planned in {plan.get('plan_s', 0):.1f}s) · {plan['moment']}")
+                            if plan.get("timing_note"):
+                                log(f"   timing: Claude said {lyrics.mmss(plan['claude_start'])}, {plan['timing_note']}")
+                            if jump:
+                                target = max(plan["start_seconds"] - JUMP_LEAD_S, 0)
+                                sp.seek_track(int(target * 1000))
+                                log(f"   (jumped to {lyrics.mmss(target)})")
+                                time.sleep(0.5)
+                                continue
+                        else:
+                            log(f"   no drop-in ({plan['reason']}) → talk break instead")
+                            kind = "talk_break"
+                    elif plan and plan["drop_in"]:
+                        until = plan["start_seconds"] - DIP_SECONDS - progress
+                        if until <= 3:
+                            time.sleep(max(until, 0))  # fine-grained wait for the exact moment
+                            drop_in(sp, voice, plan, playback)
+                            done = True
+                            log("   drop-in done; the song plays out, next song starts clean")
+                            if jump:
+                                time.sleep(JUMP_AFTER_S)
+                                sp.next_track()
+                                time.sleep(1)
                             continue
-                    else:
-                        log(f"   no drop-in: {plan['reason']}")
-                        if jump:
-                            log("   (test mode: skipping to the next song)")
-                            time.sleep(2)
-                            sp.next_track()
-                            time.sleep(1)
-                            continue
 
-                # Drop in at the planned moment.
-                if plan and plan["drop_in"] and not dropped:
-                    until = plan["start_seconds"] - DIP_SECONDS - progress
-                    if until <= 3:
-                        time.sleep(max(until, 0))  # fine-grained wait for the exact moment
-                        drop_in(sp, voice, plan, playback)
-                        dropped = True
-                        log("   drop-in done; the song plays out, next song starts clean")
-                        if jump:
-                            time.sleep(JUMP_AFTER_S)
-                            sp.next_track()
-                            time.sleep(1)
+                # ── Straight ──
+                if kind == "straight" and jump and not jumped and duration > JUMP_TO_END_S:
+                    jumped = True
+                    sp.seek_track(int((duration - 12) * 1000))
+                    log("   (jumped near the end to hear the straight segue)")
+                    continue
+
+                # ── Talk break / station ID ──
+                if kind in ("talk_break", "station_id") and not done:
+                    if jump and not jumped and remaining > JUMP_TO_END_S:
+                        jumped = True
+                        sp.seek_track(int((duration - JUMP_TO_END_S) * 1000))
+                        log(f"   (jumped to {lyrics.mmss(duration - JUMP_TO_END_S)})")
+                        continue
+                    if switch_future is None and remaining <= phase3.LEAD_SECONDS + 10:
+                        if kind == "talk_break":
+                            switch_future = worker.submit(prepare_talk_break, sp, writer, voice, track)
+                        else:
+                            switch_future = worker.submit(prepare_ident, sp, idents, idents_played)
+                            idents_played += 1
+                    if switch is None and switch_future is not None and switch_future.done():
+                        try:
+                            switch = switch_future.result() or {"line": None}
+                        except Exception as e:
+                            log(f"   ⚠ couldn't prepare the {KIND_LABELS[kind]}: {type(e).__name__}")
+                            switch = {"line": None}
+                        if switch.get("line") and kind == "talk_break":
+                            post = (f"hits the post: next song's vocals at {switch['intro']:.1f}s"
+                                    if switch.get("intro") else "normal link (next song's vocal start unknown)")
+                            log(f"   talk break ready: {switch['speech']:.1f}s, starts {switch['start_before_end']:.1f}s "
+                                f"before the end · {post} (prepared in {switch['prep_s']:.1f}s)")
+                        if not switch.get("line"):
+                            done = True
+                    if switch and switch.get("line") and remaining <= switch["start_before_end"]:
+                        # Same transition engine for both: music dips under the voice, the song hands
+                        # over, music comes back up when he stops.
+                        phase3.on_air(sp, voice, switch, playback,
+                                      overlap=switch["overlap"], pause_song_a=switch["pause_song_a"])
+                        done = True
                         continue
 
-                # No drop-in on this song: fall back to the phase-3 switchover link.
-                if plan and not plan["drop_in"] and not jump:
-                    remaining = duration - progress
-                    if switch is None and remaining <= phase3.LEAD_SECONDS:
-                        switch = phase3.prepare(sp, writer, voice, track) or {}
-                        continue
-                    if switch and remaining <= phase3.TALK_OVER:
-                        phase3.on_air(sp, voice, switch, playback)
-                        switch = {}
-                        continue
-
-                near = plan and plan["drop_in"] and not dropped and plan["start_seconds"] - progress < 6
+                near = (kind == "drop_in" and plan and plan.get("drop_in") and not done
+                        and plan["start_seconds"] - progress < 6) or remaining < 30
                 time.sleep(0.25 if near else 1.0)
             except SpotifyLoginExpired:
                 raise
@@ -185,8 +278,10 @@ def main() -> None:
                 time.sleep(3)
     except KeyboardInterrupt:
         print("\nOff air. 👋")
+    except SpotifyLoginExpired as e:
+        print(f"\n⚠ {e}")
     finally:
-        planner.shutdown(wait=False, cancel_futures=True)
+        worker.shutdown(wait=False, cancel_futures=True)
         _prefetcher.shutdown(wait=False, cancel_futures=True)
 
 

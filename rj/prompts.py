@@ -41,6 +41,14 @@ SWITCHOVER_GUIDE = """This is a break between two songs: the one that just finis
 - Don't start with "That was ..." every time; sometimes open with an observation, sometimes with the
   next song, sometimes with the mood."""
 
+# Added to the switchover when we know where the next song's vocals start ("hitting the post").
+SWITCHOVER_HIT_THE_POST = (
+    "Timing: you'll talk over the end of this song and then over the next song's instrumental intro, which "
+    "runs about {intro:.0f} seconds before the singing starts. Aim for about {total:.0f} seconds in all "
+    "(roughly {words} words) so your last word lands right as the vocals come in. This replaces the usual "
+    "10 to 20 seconds."
+)
+
 SWITCHOVER_SONGS = "The song that just finished: {ended}.\nThe song coming up next: {upcoming}."
 SWITCHOVER_UPCOMING_ONLY = "The song coming up next: {upcoming}."
 SWITCHOVER_WRITE_NOW = "Write what you'll say now. Reply with only the words you'll say on air."

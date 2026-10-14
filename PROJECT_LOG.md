@@ -314,6 +314,14 @@ Secrets go in a local `.env` file that is **never committed**.
 - Stray quote marks around or after Claude's lines are now stripped before voicing (`_clean()` in `rj/writer.py`).
 - Clarified: when there's no good drop-in spot, normal mode plays the regular switchover link. `--jump` just skips to the next song. Since drop-ins now happen on most songs, switchover links have become rare (open design question: add an occasional short line or station ID at the switchover after a drop-in?).
 
+### 2026-10-14 (evening): Format clock, a mix of moments like real radio
+- **Discussion:** in real radio (general convention), most transitions have no talk or just a station jingle. Hosts talk every 2–4 songs, mostly at song edges: over the outro, and over the next song's intro, finishing as the vocals start (**"hitting the post"**). Talking over vocals is generally avoided, so a drop-in on nearly every song is more talkative than real radio. **User chose a talkative mix:** straight 20%, station ID 20%, talk break 30%, drop-in 30%.
+- **`station.FORMAT_MIX`** (counts out of 10) + **`rj/format_clock.py`**: a **shuffle bag** (fill with 2/2/3/3, draw in random order, refill), so every 10 songs get exactly the mix with no long streaks.
+- **`station.IDENTS`**: short idents ("Midnight Amp, ninety-eight point eight. Loud after dark." …), voiced once at startup and played 1.5s before the song ends, under a small dip, as the next song starts by itself.
+- **Talk break, hitting the post:** `lyrics.first_vocal()` takes the next song's first sung line from its timed lyrics. Claude gets `SWITCHOVER_HIT_THE_POST` ("aim for ~10s + intro, last word as the vocals come in"). After voicing, he starts `speech − intro` seconds before song A ends (clamped 2–25s), song A plays out and song B starts by itself (`phase3.on_air(..., overlap=0, pause_song_a=False)`), so B's vocals land as he stops. Intros are capped at 25s; songs whose vocals start within 1.5s get a normal link. Examples: Rebel Yell's vocals start at 23.9s, Blitzkrieg Bop at 22.8s, The Look at 45.9s (capped), Basket Case at 0.05s (normal link).
+- **Drop-in with no good spot → talk break** instead.
+- `phase4.py` restructured around the clock: each song's ending kind is logged ("→ ending: talk break"); one background worker prepares drop-ins, talk breaks and idents; `--jump` skips to before a drop-in, or to 50s before the end for the other kinds.
+
 ## 8. Learning notes (AI/ML voice)
 
 *Fill in as we go. Topics to cover:*

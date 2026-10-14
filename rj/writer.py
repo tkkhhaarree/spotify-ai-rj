@@ -140,8 +140,12 @@ class RJWriter:
 
     # ── Switchover link ──────────────────────────────────────────────────────
 
-    def write_link(self, ended: dict | None, upcoming: dict) -> str:
+    def write_link(self, ended: dict | None, upcoming: dict, intro_s: float | None = None,
+                   total_s: float | None = None) -> str:
+        """A switchover link. With intro_s/total_s, it's sized to finish as the next song's vocals start."""
         parts = [prompts.SWITCHOVER_GUIDE, *self._shared()]
+        if intro_s is not None and total_s is not None:
+            parts.append(prompts.SWITCHOVER_HIT_THE_POST.format(intro=intro_s, total=total_s, words=round(total_s * 3)))
         if ended:
             parts.append(prompts.SWITCHOVER_SONGS.format(ended=_describe(ended), upcoming=_describe(upcoming)))
         else:

@@ -119,3 +119,11 @@ def ending_excerpt(lines: list[tuple[float, str]], duration_s: float, last_s: fl
         out.append(f"   ({duration_s - prev_t:.0f}s with no vocals until the song ends)")
     out.append(f"[{mmss(duration_s)}] (song ends)")
     return "\n".join(out)
+
+
+def first_vocal(lines: list[tuple[float, str]] | None) -> float | None:
+    """When the singing starts: the timestamp of the first line with words (the "post")."""
+    for t, text in lines or []:
+        if text.strip():
+            return t
+    return None

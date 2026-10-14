@@ -87,7 +87,8 @@ def prepare(sp, writer: RJWriter, voice: RJVoice, track: dict):
     return {"next_id": upcoming["id"], "line": line, "audio": audio, "sr": sr}
 
 
-def on_air(sp, voice: RJVoice, prepared: dict, playback: dict, already_changed: bool = False) -> None:
+def on_air(sp, voice: RJVoice, prepared: dict, playback: dict, already_changed: bool = False,
+           overlap: float | None = None, pause_song_a: bool = True) -> None:
     """Talk over the end of the current song and bring in the next one under the last few words.
 
     already_changed: Spotify has already moved to the next song (Crossfade/Automix), so
@@ -109,9 +110,12 @@ def on_air(sp, voice: RJVoice, prepared: dict, playback: dict, already_changed: 
 
         # While the RJ talks: pause song A at its end if the RJ is still going; watch for an early switch.
         next_poll = time.monotonic() + 1
-        while voice_end - time.monotonic() > OVERLAP:
+        overlap = OVERLAP if overlap is None else overlap
+        while voice_end - time.monotonic() > overlap:
             now = time.monotonic()
-            if not paused and now >= song_end - PAUSE_GUARD:
+            if not pause_song_a:
+                pass  # let song A finish and song B start by itself (e.g. timed to hit the post)
+            elif not paused and now >= song_end - PAUSE_GUARD:
                 sp.pause_playback()
                 paused = True
             elif not paused and now >= next_poll:
