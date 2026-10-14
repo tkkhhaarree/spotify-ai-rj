@@ -97,7 +97,7 @@ def prepare_talk_break(sp, writer: RJWriter, voice: RJVoice, track: dict) -> dic
         return None
     up_lines, _ = lyrics.fetch(upcoming["name"], upcoming["artists"][0]["name"], upcoming["album"]["name"],
                                upcoming["duration_ms"] / 1000, upcoming["id"])
-    intro = lyrics.first_vocal(up_lines)
+    intro = lyrics.first_vocal(up_lines, upcoming["name"], upcoming["artists"][0]["name"])
     t0 = time.monotonic()
     if intro is not None and intro >= 1.5:
         intro = min(intro, MAX_INTRO_S)

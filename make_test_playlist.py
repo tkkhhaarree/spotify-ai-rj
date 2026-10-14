@@ -15,16 +15,21 @@ SONGS = [
     ("Tubthumping", "Chumbawamba"),
     ("Rebel Yell", "Billy Idol"),
     ("The Look", "Roxette"),
+    ("Sweet Child O' Mine", "Guns N' Roses"),  # long intros: good for talk breaks that hit the post
     ("Song 2", "Blur"),
     ("Blitzkrieg Bop", "Ramones"),
     ("We Will Rock You", "Queen"),
+    ("Livin' On A Prayer", "Bon Jovi"),
     ("Should I Stay or Should I Go", "The Clash"),
     ("I Love Rock 'N Roll", "Joan Jett & the Blackhearts"),
     ("I Bet You Look Good on the Dancefloor", "Arctic Monkeys"),
+    ("Don't Stop Believin'", "Journey"),
     ("Highway to Hell", "AC/DC"),
     ("Hate to Say I Told You So", "The Hives"),
+    ("Smells Like Teen Spirit", "Nirvana"),
     ("I Wanna Be Sedated", "Ramones"),
     ("Basket Case", "Green Day"),
+    ("Baba O'Riley", "The Who"),
     ("November Rain", "Guns N' Roses"),  # should skip: ends on guitar solo + orchestra
     ("Nothing Compares 2 U", "Sinéad O'Connor"),  # should skip: quiet, emotional
 ]

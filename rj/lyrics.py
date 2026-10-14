@@ -121,9 +121,22 @@ def ending_excerpt(lines: list[tuple[float, str]], duration_s: float, last_s: fl
     return "\n".join(out)
 
 
-def first_vocal(lines: list[tuple[float, str]] | None) -> float | None:
-    """When the singing starts: the timestamp of the first line with words (the "post")."""
+_CREDIT = re.compile(r"lyrics|written by|composed|produced|lrc|^\W", re.IGNORECASE)
+
+
+def _is_credit(text: str, title: str | None, artist: str | None) -> bool:
+    """Lines some lyric files put first that aren't sung: "☆Nirvana - Smells Like Teen Spirit",
+    "Lyrics by ...", "♪" and the like."""
+    low = text.lower()
+    if _CREDIT.search(text):
+        return True
+    return bool(title and artist and title.lower().split(" - ")[0] in low and artist.lower() in low)
+
+
+def first_vocal(lines: list[tuple[float, str]] | None, title: str | None = None,
+                artist: str | None = None) -> float | None:
+    """When the singing starts: the first line with words that isn't a credit (the "post")."""
     for t, text in lines or []:
-        if text.strip():
+        if text.strip() and not _is_credit(text.strip(), title, artist):
             return t
     return None
