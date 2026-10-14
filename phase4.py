@@ -165,6 +165,8 @@ def main() -> None:
     switch_future = switch = None  # talk break / station ID
     done = False  # this song's moment has happened (or been given up)
     jumped = False
+    hold_until = 0.0  # --jump: don't jump within this song before this many seconds in
+    hold_next = 0.0  # ...set for the next song after a talk break / ident, to hear its vocals land
 
     try:
         while True:
@@ -183,6 +185,7 @@ def main() -> None:
                     current_id, kind = track["id"], clock.next()
                     plan_future = plan = switch_future = switch = None
                     done = jumped = False
+                    hold_until, hold_next = hold_next, 0.0
                     log(f"♪ {describe(track)}  ({lyrics.mmss(duration)[:-2]})  → ending: {KIND_LABELS[kind]}")
                     prefetch_next(sp)
                     if kind == "drop_in":
@@ -204,15 +207,17 @@ def main() -> None:
                                 f"(planned in {plan.get('plan_s', 0):.1f}s) · {plan['moment']}")
                             if plan.get("timing_note"):
                                 log(f"   timing: Claude said {lyrics.mmss(plan['claude_start'])}, {plan['timing_note']}")
-                            if jump:
-                                target = max(plan["start_seconds"] - JUMP_LEAD_S, 0)
-                                sp.seek_track(int(target * 1000))
-                                log(f"   (jumped to {lyrics.mmss(target)})")
-                                time.sleep(0.5)
-                                continue
                         else:
                             log(f"   no drop-in ({plan['reason']}) → talk break instead")
                             kind = "talk_break"
+                    elif plan and plan["drop_in"] and jump and not jumped:
+                        if progress >= hold_until:
+                            jumped = True
+                            target = max(plan["start_seconds"] - JUMP_LEAD_S, 0)
+                            sp.seek_track(int(target * 1000))
+                            log(f"   (jumped to {lyrics.mmss(target)})")
+                            time.sleep(0.5)
+                            continue
                     elif plan and plan["drop_in"]:
                         until = plan["start_seconds"] - DIP_SECONDS - progress
                         if until <= 3:
@@ -227,7 +232,7 @@ def main() -> None:
                             continue
 
                 # ── Straight ──
-                if kind == "straight" and jump and not jumped and duration > JUMP_TO_END_S:
+                if kind == "straight" and jump and not jumped and duration > JUMP_TO_END_S and progress >= hold_until:
                     jumped = True
                     sp.seek_track(int((duration - 12) * 1000))
                     log("   (jumped near the end to hear the straight segue)")
@@ -235,7 +240,7 @@ def main() -> None:
 
                 # ── Talk break / station ID ──
                 if kind in ("talk_break", "station_id") and not done:
-                    if jump and not jumped and remaining > JUMP_TO_END_S:
+                    if jump and not jumped and remaining > JUMP_TO_END_S and progress >= hold_until:
                         jumped = True
                         sp.seek_track(int((duration - JUMP_TO_END_S) * 1000))
                         log(f"   (jumped to {lyrics.mmss(duration - JUMP_TO_END_S)})")
@@ -265,6 +270,8 @@ def main() -> None:
                         phase3.on_air(sp, voice, switch, playback,
                                       overlap=switch["overlap"], pause_song_a=switch["pause_song_a"])
                         done = True
+                        # --jump: let the next song's vocals come in before skipping ahead in it.
+                        hold_next = (switch.get("intro") or 3) + 5
                         continue
 
                 near = (kind == "drop_in" and plan and plan.get("drop_in") and not done
