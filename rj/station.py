@@ -26,7 +26,13 @@ FORMAT_MIX = {
     "drop_in": 3,  # RJ talks over a closing hook (falls back to a talk break if there's no good spot)
 }
 
-# Short station idents, voiced once at startup.
-IDENTS = [f"{NAME}, {FREQUENCY_SPOKEN}. {tagline}" for tagline in TAGLINES] + [
-    f"You're on {NAME}, {FREQUENCY_SPOKEN}.",
+# Station idents, voiced once at startup and rotated. Each is a short "you're listening to"
+# style line plus the name, frequency and (usually) a tagline: about 4-6 seconds spoken.
+IDENTS = [
+    f"You're tuned in to {NAME}, {FREQUENCY_SPOKEN}. {TAGLINES[0]}",
+    f"You're listening to {NAME}, {FREQUENCY_SPOKEN} FM. {TAGLINES[1]}",
+    f"Stay right where you are. This is {NAME}, {FREQUENCY_SPOKEN}.",
+    f"{NAME}, {FREQUENCY_SPOKEN}. {TAGLINES[2]} Keep it right here.",
+    f"Still with us? Good. You're on {NAME}, {FREQUENCY_SPOKEN}. {TAGLINES[0]}",
+    f"This is {NAME}, {FREQUENCY_SPOKEN}, keeping the night loud, one song at a time.",
 ]

@@ -37,10 +37,10 @@ END_MARGIN_S = 10  # a drop-in must finish at least this long before the song en
 TALK_OVER_A_S = 10  # talk break: how much of the ending song the RJ talks over (aim)
 MIN_OVER_A_S, MAX_OVER_A_S = 2, 25  # ...whatever his line's real length turns out to be
 MAX_INTRO_S = 25  # treat longer instrumental intros as "talk over the first 25 s"
-IDENT_OVER_A_S = 1.5  # station ident: start this long before the song ends, finish over the next one
+IDENT_OVER_A_S = 3.5  # station ident: start this long before the song ends (songs often fade out at the very end)
 
 JUMP_LEAD_S = 8  # --jump: land this long before a drop-in
-JUMP_AFTER_S = 5  # --jump: keep listening this long after a drop-in, then skip to the next song
+JUMP_AFTER_S = 8  # --jump: keep listening this long after a drop-in, then skip to the next song
 JUMP_TO_END_S = 50  # --jump: for the other moments, skip to this long before the song ends
 
 KIND_LABELS = {
@@ -103,12 +103,14 @@ def prepare_talk_break(sp, writer: RJWriter, voice: RJVoice, track: dict) -> dic
         intro = min(intro, MAX_INTRO_S)
         line = writer.write_link(track, upcoming, intro_s=intro, total_s=TALK_OVER_A_S + intro)
     else:
-        intro = None  # unknown, or the vocals start straight away: a normal link
+        intro_note = "vocals start straight away" if intro is not None else "next song's vocal start unknown"
+        intro = None  # a normal link
         line = writer.write_link(track, upcoming)
     audio, sr = voice.synth(line)
     speech = len(audio) / sr
     prepared = {"next_id": upcoming["id"], "next_name": upcoming["name"], "line": line, "audio": audio, "sr": sr,
-                "speech": speech, "intro": intro, "prep_s": time.monotonic() - t0}
+                "speech": speech, "intro": intro, "prep_s": time.monotonic() - t0,
+                "intro_note": None if intro is not None else intro_note}
     if intro is not None:
         # Start so he finishes `intro` seconds after this song ends: song B starts by itself at the
         # end of song A, and its vocals come in just as he stops.
@@ -259,7 +261,7 @@ def main() -> None:
                             switch = {"line": None}
                         if switch.get("line") and kind == "talk_break":
                             post = (f"hits the post: next song's vocals at {switch['intro']:.1f}s"
-                                    if switch.get("intro") else "normal link (next song's vocal start unknown)")
+                                    if switch.get("intro") else f"normal link ({switch.get('intro_note')})")
                             log(f"   talk break ready: {switch['speech']:.1f}s, starts {switch['start_before_end']:.1f}s "
                                 f"before the end · {post} (prepared in {switch['prep_s']:.1f}s)")
                         if not switch.get("line"):
