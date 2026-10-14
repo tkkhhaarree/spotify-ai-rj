@@ -70,6 +70,39 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
     }
 
     /**
+     * Like [synth], but kept on the phone, so a line that never changes (a station ident) is
+     * only voiced once, ever. The file name covers the text and the speed, so changing the voice
+     * speed in Settings voices it again.
+     */
+    suspend fun synthCached(text: String): GeneratedAudio {
+        val key = "%08x".format("$text|${settings.voiceSpeed}".hashCode())
+        val file = File(cacheDir, "$key.pcm")
+        withContext(Dispatchers.IO) { runCatching { readClip(file) }.getOrNull() }?.let { return it }
+        val audio = synth(text)
+        withContext(Dispatchers.IO) { runCatching { writeClip(file, audio) } }
+        return audio
+    }
+
+    private val cacheDir = File(context.filesDir, "voice-cache")
+
+    /** Sample rate, sample count, then the float samples. */
+    private fun writeClip(file: File, audio: GeneratedAudio) {
+        cacheDir.mkdirs()
+        val buf = java.nio.ByteBuffer.allocate(8 + audio.samples.size * 4)
+        buf.putInt(audio.sampleRate).putInt(audio.samples.size)
+        buf.asFloatBuffer().put(audio.samples)
+        file.writeBytes(buf.array())
+    }
+
+    private fun readClip(file: File): GeneratedAudio {
+        val buf = java.nio.ByteBuffer.wrap(file.readBytes())
+        val rate = buf.getInt()
+        val samples = FloatArray(buf.getInt())
+        buf.asFloatBuffer().get(samples)
+        return GeneratedAudio(samples, rate)
+    }
+
+    /**
      * Scales the clip so its loudest moment sits just under full scale (free, clean gain).
      * Kokoro's output averages about -24 dBFS while mastered music sits around -8 to -12 dBFS,
      * so the rest of the lift comes from LoudnessEnhancer at playback (see [Playing]).
@@ -91,8 +124,12 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
         }
     }
 
-    /** Starts playing in the background; the caller must [Playing.stop] it when done. */
-    fun start(audio: GeneratedAudio): Playing = Playing(audio)
+    /**
+     * Starts playing in the background; the caller must [Playing.stop] it when done.
+     * [dip]: hold audio focus so Android dips Spotify (off when we lower Spotify's own volume instead).
+     * [delayMs]: start the voice this long after the dip begins, so the music is already down.
+     */
+    fun start(audio: GeneratedAudio, dip: Boolean = true, delayMs: Long = 0): Playing = Playing(audio, dip, delayMs)
 
     /**
      * One RJ clip playing. While it plays we hold "transient, may duck" audio focus, so Android
@@ -100,7 +137,7 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
      * immediately ask for it again, keeping Spotify ducked under the RJ's last words. Stopping
      * releases focus, and Android brings Spotify back up smoothly: the "swell".
      */
-    inner class Playing(audio: GeneratedAudio) {
+    inner class Playing(audio: GeneratedAudio, private val dip: Boolean, delayMs: Long) {
         private val audioManager = context.getSystemService(AudioManager::class.java)
         private val mainHandler = Handler(Looper.getMainLooper())
         private val attributes = AudioAttributes.Builder()
@@ -124,7 +161,7 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
 
         init {
             val samples = audio.samples
-            audioManager.requestAudioFocus(focus)
+            if (dip) audioManager.requestAudioFocus(focus)
             track = AudioTrack.Builder()
                 .setAudioAttributes(attributes)
                 .setAudioFormat(
@@ -146,8 +183,8 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
                     enabled = true
                 }
             }.getOrNull()
-            track.play()
-            endsAt = SystemClock.elapsedRealtime() + samples.size * 1000L / audio.sampleRate
+            if (delayMs > 0) mainHandler.postDelayed({ if (!stopped) track.play() }, delayMs) else track.play()
+            endsAt = SystemClock.elapsedRealtime() + delayMs + samples.size * 1000L / audio.sampleRate
         }
 
         /** Milliseconds of speech left. */
@@ -161,7 +198,7 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
             track.stop()
             enhancer?.release()
             track.release()
-            audioManager.abandonAudioFocusRequest(focus)
+            if (dip) audioManager.abandonAudioFocusRequest(focus)
         }
     }
 

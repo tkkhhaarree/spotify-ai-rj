@@ -23,6 +23,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -160,7 +161,14 @@ fun PlayerScreen(activity: ComponentActivity, auth: SpotifyAuth, api: SpotifyApi
             else RJService.start(activity)
         }) { Text("Start RJ") }
     }
+    val jumpMode by RJ.jumpMode.collectAsState()
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Switch(checked = jumpMode, onCheckedChange = { RJ.jumpMode.value = it })
+        Text("Test mode: jump ahead to each moment", style = MaterialTheme.typography.bodyMedium)
+    }
     Text(showStatus, style = MaterialTheme.typography.bodyMedium)
+    val moment by RJ.moment.collectAsState()
+    if (onAir && moment.isNotEmpty()) Text(moment, style = MaterialTheme.typography.bodySmall)
 
     NowPlaying(playback)
 
@@ -175,6 +183,16 @@ fun PlayerScreen(activity: ComponentActivity, auth: SpotifyAuth, api: SpotifyApi
     Text("Up next", style = MaterialTheme.typography.titleMedium)
     if (queue.isEmpty()) Text("(queue is empty)")
     queue.forEachIndexed { i, t -> Text("${i + 1}. ${t.name} — ${t.artists}") }
+
+    val events by RJ.events.collectAsState()
+    if (events.isNotEmpty()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("On-air log", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { RJ.events.value = emptyList() }) { Text("Clear") }
+        }
+        // Newest first, so the latest moment is at the top.
+        events.asReversed().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+    }
 
     Spacer(Modifier.height(8.dp))
     OutlinedButton(onClick = {

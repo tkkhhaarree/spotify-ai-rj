@@ -19,17 +19,31 @@ class RJSettings(context: Context) {
     /** Kokoro speaking speed (1.0 = normal). */
     var voiceSpeed: Float by FloatPref("voice_speed", BuildConfig.RJ_VOICE_SPEED)
 
-    /** The RJ starts talking this many seconds before the song ends. */
+    /**
+     * Normal links (talk breaks where the next song starts singing straight away, so there's no
+     * intro to talk over): the RJ starts talking this many seconds before the song ends...
+     */
     var talkOverSeconds: Float by FloatPref("talk_over_s", BuildConfig.RJ_TALK_OVER_SECONDS)
 
-    /** The next song starts this many seconds before the RJ finishes. */
+    /** ...and the next song starts this many seconds before he finishes. */
     var overlapSeconds: Float by FloatPref("overlap_s", BuildConfig.RJ_OVERLAP_SECONDS)
 
     /** The next song stays dipped this many seconds after the RJ's last word, then comes back up. */
     var holdDipSeconds: Float by FloatPref("hold_dip_s", 0.5f)
 
-    /** Start writing + voicing the link this many seconds before the song ends. */
-    var leadSeconds: Float by FloatPref("lead_s", BuildConfig.RJ_PHONE_LEAD_SECONDS)
+    /**
+     * Start writing + voicing a talk break this many seconds before the song ends. A talk break
+     * timed to the next song's vocals can run 30+ s, and the phone voices at ~2.2x real time.
+     */
+    var talkBreakLeadSeconds: Float by FloatPref("talk_break_lead_s", 120f)
+
+    /** How drop-ins lower the music: Android's audio-focus dip, or Spotify's own volume (gentler, adjustable). */
+    var dropInDip: String
+        get() = prefs.getString("drop_in_dip", DIP_ANDROID) ?: DIP_ANDROID
+        set(value) = prefs.edit().putString("drop_in_dip", value).apply()
+
+    /** With [DIP_SPOTIFY]: Spotify's volume under a drop-in, as a fraction of normal (PC: DROPIN_DUCK). */
+    var dropInLevel: Float by FloatPref("drop_in_level", 0.8f)
 
     /** Which Claude model writes the links. */
     var model: String
@@ -45,6 +59,9 @@ class RJSettings(context: Context) {
     }
 
     companion object {
+        const val DIP_ANDROID = "android"
+        const val DIP_SPOTIFY = "spotify"
+
         val MODELS = listOf(
             "claude-opus-5-5" to "Opus 5.5 (wittiest)",
             "claude-sonnet-5-5" to "Sonnet 5.5",

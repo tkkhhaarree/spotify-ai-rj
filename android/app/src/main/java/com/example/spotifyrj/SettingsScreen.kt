@@ -26,10 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.spotifyrj.rj.RJSettings
 import com.example.spotifyrj.rj.RJVoice
+import com.example.spotifyrj.rj.Station
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** All the RJ's tunable settings. Changes are saved immediately and apply to the next link. */
+/** All the RJ's tunable settings. Changes are saved immediately and apply to the next moment. */
 @Composable
 fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
     val scope = rememberCoroutineScope()
@@ -81,28 +82,48 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
             if (testStatus.isNotEmpty()) Text(testStatus, style = MaterialTheme.typography.bodySmall)
         }
 
-        Section("Transitions")
+        Text(
+            "What each song ending gets is set by the station's format clock: in every 10 songs, " +
+                Station.FORMAT_MIX.entries.joinToString(", ") { (moment, count) -> "$count × ${moment.label}" } +
+                ". The station and the mix are set in code (Station.kt), not here.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
+        Section("Talk breaks")
         key(generation) {
             SliderSetting(
-                label = "RJ starts talking", unit = "s before the song ends", initial = settings.talkOverSeconds,
-                range = 0f..25f, step = 1f, decimals = 0,
-                help = "How much of the ending the RJ talks over (the music dips while he talks).",
-            ) { settings.talkOverSeconds = it }
-            SliderSetting(
-                label = "Next song starts", unit = "s before the RJ finishes", initial = settings.overlapSeconds,
-                range = 0f..10f, step = 0.5f, decimals = 1,
-                help = "The next song comes in quietly under the RJ's closing words.",
-            ) { settings.overlapSeconds = it }
+                label = "Prepare talk breaks", unit = "s before the song ends", initial = settings.talkBreakLeadSeconds,
+                range = 60f..180f, step = 5f, decimals = 0,
+                help = "Writing + voicing takes ~40–80 s on this phone (talk breaks timed to the next song's " +
+                    "vocals can run 30 s+). Keep this comfortably higher.",
+            ) { settings.talkBreakLeadSeconds = it }
             SliderSetting(
                 label = "Next song back to full volume", unit = "s after the RJ finishes", initial = settings.holdDipSeconds,
                 range = 0f..5f, step = 0.5f, decimals = 1,
-                help = "How long the next song stays dipped after the RJ's last word.",
+                help = "How long the next song stays dipped after the RJ's last word (talk breaks and station IDs).",
             ) { settings.holdDipSeconds = it }
+        }
+        Text(
+            "When the next song has an intro, the RJ times himself to finish as its vocals start. When it starts " +
+                "singing straight away (or we can't tell), he does a normal link:",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        key(generation) {
             SliderSetting(
-                label = "Prepare the link", unit = "s ahead", initial = settings.leadSeconds,
-                range = 45f..150f, step = 5f, decimals = 0,
-                help = "Writing + voicing takes ~40 s on this phone; keep this comfortably higher.",
-            ) { settings.leadSeconds = it }
+                label = "Normal link: RJ starts", unit = "s before the song ends", initial = settings.talkOverSeconds,
+                range = 0f..25f, step = 1f, decimals = 0,
+                help = "How much of the ending he talks over (the music dips while he talks).",
+            ) { settings.talkOverSeconds = it }
+            SliderSetting(
+                label = "Normal link: next song starts", unit = "s before the RJ finishes", initial = settings.overlapSeconds,
+                range = 0f..10f, step = 0.5f, decimals = 1,
+                help = "The next song comes in dipped under his closing words.",
+            ) { settings.overlapSeconds = it }
+        }
+
+        Section("Drop-ins")
+        key(generation) {
+            DropInDip(settings)
         }
 
         Section("Writing")
@@ -116,10 +137,39 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
             generation++
         }) { Text("Reset to defaults") }
         Text(
-            "The dip depth and fade speed themselves are set by Android (audio focus ducking); " +
-                "these settings control when each part of the transition happens.",
+            "With Android's dip, Android sets how deep the music dips and how fast it fades; " +
+                "these settings control when each part happens.",
             style = MaterialTheme.typography.bodySmall,
         )
+    }
+}
+
+/** How drop-ins lower the music while the song keeps playing. */
+@Composable
+private fun DropInDip(settings: RJSettings) {
+    var mode by remember { mutableStateOf(settings.dropInDip) }
+    Column {
+        Text("Music under a drop-in", style = MaterialTheme.typography.bodyLarge)
+        listOf(
+            RJSettings.DIP_ANDROID to "Android's dip (deeper, smooth)",
+            RJSettings.DIP_SPOTIFY to "Spotify's volume (gentler, adjustable; experimental)",
+        ).forEach { (id, label) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = mode == id, onClick = {
+                    mode = id
+                    settings.dropInDip = id
+                })
+                Text(label)
+            }
+        }
+        if (mode == RJSettings.DIP_SPOTIFY) {
+            SliderSetting(
+                label = "Music level", unit = "% of normal", initial = settings.dropInLevel * 100,
+                range = 50f..95f, step = 5f, decimals = 0,
+                help = "Falls back to Android's dip if Spotify won't take volume changes. If the RJ gets " +
+                    "quieter too, Spotify is changing the phone's media volume: switch back to Android's dip.",
+            ) { settings.dropInLevel = it / 100 }
+        }
     }
 }
 

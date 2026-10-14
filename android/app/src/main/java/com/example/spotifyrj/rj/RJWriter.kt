@@ -2,6 +2,9 @@ package com.example.spotifyrj.rj
 
 import com.anthropic.client.AnthropicClient
 import com.anthropic.client.okhttp.AnthropicOkHttpClient
+import com.anthropic.core.JsonValue
+import com.anthropic.models.beta.messages.BetaJsonOutputFormat
+import com.anthropic.models.beta.messages.BetaMessage
 import com.anthropic.models.beta.messages.BetaOutputConfig
 import com.anthropic.models.beta.messages.BetaStopReason
 import com.anthropic.models.beta.messages.MessageCreateParams
@@ -9,118 +12,192 @@ import com.example.spotifyrj.BuildConfig
 import com.example.spotifyrj.spotify.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
-/** Writes the RJ's lines between songs using Claude. Kotlin port of rj/writer.py. */
-class RJWriter(private val settings: RJSettings) {
+/**
+ * Decides what the RJ is asked to say, and asks Claude. Kotlin port of rj/writer.py; all prompt
+ * text lives in [Prompts]. [model] is read for each request (the Settings choice).
+ */
+class RJWriter(private val model: () -> String) {
     private val client: AnthropicClient = AnthropicOkHttpClient.builder()
         .apiKey(BuildConfig.ANTHROPIC_API_KEY)
         .build()
-    private val history = mutableListOf<String>() // recent lines, so the RJ doesn't repeat themselves
-    private var linesSaid = 0
+    private val history = mutableListOf<String>() // what he said recently, so he doesn't repeat himself
+    private var linesSaid = 0 // everything he's asked to say counts: switchovers and drop-ins
     private var stationIdsGiven = 0
     private var taglinesUsed = 0
 
-    suspend fun writeLink(ended: Track?, upcoming: Track): String = withContext(Dispatchers.IO) {
-        val now = LocalDateTime.now()
-        val parts = mutableListOf(SWITCHOVER_GUIDE)
-        parts += if (linesSaid % Station.TIME_CHECK_EVERY == 0) {
-            "Local time: ${now.format(DateTimeFormatter.ofPattern("EEEE hh:mm a"))}. " +
-                "You may give a quick time check if it fits naturally."
-        } else {
-            "It's ${now.format(DateTimeFormatter.ofPattern("EEEE"))} ${partOfDay(now.hour)} " +
-                "(background only: don't mention the time, the day, or the weekend this time)."
-        }
-        parts += stationIdInstruction()
-        linesSaid++
-        if (ended != null) parts += "The song that just finished: ${describe(ended)}."
-        parts += "The song coming up next: ${describe(upcoming)}."
-        if (history.isNotEmpty()) {
-            parts += "The last few things you said on air (don't repeat their jokes or phrasing):\n" +
-                history.takeLast(3).joinToString("\n") { "- $it" }
-        }
-        parts += "Write what you'll say now. Reply with only the words you'll say on air."
+    /** Claude's answer to a drop-in request (see [Prompts.DROP_IN_SCHEMA]). */
+    data class DropInPick(
+        val dropIn: Boolean,
+        val moment: String,
+        val reason: String,
+        val momentStartS: Double,
+        val momentEndS: Double,
+        val startS: Double,
+        val line: String,
+    )
 
+    // ── Shared per-request instructions ─────────────────────────────────────
+
+    private fun timeInstruction(): String {
+        val now = LocalDateTime.now()
+        return if (linesSaid % Station.TIME_CHECK_EVERY == 0) Prompts.timeCheck(now)
+        else Prompts.partOfDay(now, partOfDay(now.hour))
+    }
+
+    /** Real RJs drop the station name now and then, not every time; we pick which lines do. */
+    private fun stationIdInstruction(): String {
+        if (linesSaid % Station.STATION_ID_EVERY != 1) return Prompts.STATION_ID_NONE
+        val useTagline = stationIdsGiven % Station.TAGLINE_EVERY == 0
+        stationIdsGiven++
+        if (!useTagline) return Prompts.STATION_ID_PLAIN
+        return Prompts.stationIdTagline(Station.TAGLINES[taglinesUsed++ % Station.TAGLINES.size])
+    }
+
+    /** Time and station instructions for the next thing he says (and count it). */
+    @Synchronized
+    private fun shared(): List<String> {
+        val parts = listOf(timeInstruction(), stationIdInstruction())
+        linesSaid++
+        return parts
+    }
+
+    @Synchronized
+    private fun recentLines(): List<String> =
+        if (history.isEmpty()) emptyList() else listOf(Prompts.recentLines(history.takeLast(3)))
+
+    @Synchronized
+    private fun remember(line: String) {
+        history += line
+    }
+
+    private fun ask(parts: List<String>, outputConfig: BetaOutputConfig, maxTokens: Long): BetaMessage {
         val params = MessageCreateParams.builder()
-            .model(settings.model)
-            .maxTokens(2000L)
-            .system(PERSONA)
-            .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.LOW).build()) // short line; keep latency down
+            .model(model())
+            .maxTokens(maxTokens)
+            .system(Prompts.PERSONA)
+            .outputConfig(outputConfig)
             .addBeta("server-side-fallback-2026-07-01")
             .fallbacksDefault()
             .addUserMessage(parts.joinToString("\n\n"))
             .build()
-        val response = client.beta().messages().create(params)
-
-        val line = if (response.stopReason().orElse(null) == BetaStopReason.REFUSAL) {
-            "Up next, ${describe(upcoming)}. Enjoy."
-        } else {
-            response.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString("").trim()
-        }
-        history += line
-        line
+        return client.beta().messages().create(params)
     }
 
-    /** Midnight to 5 a.m. is still "late night", not "morning". */
-    private fun partOfDay(hour: Int) = when {
-        hour < 5 -> "late night, after midnight"
-        hour < 12 -> "morning"
-        hour < 17 -> "afternoon"
-        hour < 21 -> "evening"
-        else -> "night"
-    }
+    private fun BetaMessage.text() = content().mapNotNull { it.text().orElse(null)?.text() }.joinToString("")
 
-    /**
-     * Real RJs drop the station name now and then, not every time. We decide which lines
-     * carry a station ID (and which of those also get a tagline) so it stays occasional.
-     */
-    private fun stationIdInstruction(): String {
-        if (linesSaid % Station.STATION_ID_EVERY != 1) {
-            return "Don't mention the station name this time."
+    // ── Mid-song drop-in ────────────────────────────────────────────────────
+
+    /** Ask Claude whether and when to talk over the current song's ending, and what to say. */
+    suspend fun planDropIn(current: Track, upcoming: Track?, lyricsExcerpt: String): DropInPick =
+        withContext(Dispatchers.IO) {
+            val durationS = current.durationMs / 1000.0
+            val topic = Prompts.DROP_IN_TOPICS[linesSaid % Prompts.DROP_IN_TOPICS.size]
+            val parts = mutableListOf(Prompts.DROP_IN_GUIDE)
+            parts += shared()
+            parts += Prompts.dropInSong(describe(current), durationS)
+            if (upcoming != null) parts += Prompts.dropInUpcoming(describe(upcoming))
+            parts += Prompts.dropInLyrics(lyricsExcerpt)
+            parts += Prompts.dropInTimingRules(maxOf(durationS / 2, durationS - 100), durationS - 15)
+            parts += Prompts.dropInTopic(topic)
+            if (topic != Prompts.TEASE_TOPIC) parts += Prompts.DROP_IN_NO_NEXT_SONG
+            parts += recentLines()
+
+            // Medium effort: picking the moment means actually reading the timed lyrics.
+            val format = BetaJsonOutputFormat.builder()
+                .schema(BetaJsonOutputFormat.Schema.builder()
+                    .putAllAdditionalProperties(Prompts.DROP_IN_SCHEMA.mapValues { JsonValue.from(it.value) })
+                    .build())
+                .build()
+            val response = ask(
+                parts,
+                BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.MEDIUM).format(format).build(),
+                maxTokens = 4000L,
+            )
+            if (response.stopReason().orElse(null) == BetaStopReason.REFUSAL) {
+                return@withContext DropInPick(false, "", "declined", 0.0, 0.0, 0.0, "")
+            }
+            val json = JSONObject(response.text())
+            val pick = DropInPick(
+                dropIn = json.getBoolean("drop_in"),
+                moment = json.optString("moment"),
+                reason = json.optString("reason"),
+                momentStartS = json.optDouble("moment_start_seconds", 0.0),
+                momentEndS = json.optDouble("moment_end_seconds", 0.0),
+                startS = json.optDouble("start_seconds", 0.0),
+                line = clean(json.optString("line")),
+            )
+            if (pick.dropIn && pick.line.isNotEmpty()) remember(pick.line)
+            pick
         }
-        val useTagline = stationIdsGiven % Station.TAGLINE_EVERY == 0
-        stationIdsGiven++
-        if (!useTagline) {
-            return "Work in a quick, natural station ID this time " +
-                "(for example \"you're on ${Station.NAME}, ${Station.FREQUENCY_SPOKEN}\"). No tagline this time."
+
+    // ── Switchover link ─────────────────────────────────────────────────────
+
+    /** A switchover link. With [introS]/[totalS], it's sized to finish as the next song's vocals start. */
+    suspend fun writeLink(ended: Track?, upcoming: Track, introS: Double? = null, totalS: Double? = null): String =
+        withContext(Dispatchers.IO) {
+            val parts = mutableListOf(Prompts.SWITCHOVER_GUIDE)
+            parts += shared()
+            if (introS != null && totalS != null) parts += Prompts.switchoverHitThePost(introS, totalS)
+            parts += if (ended != null) Prompts.switchoverSongs(describe(ended), describe(upcoming))
+            else Prompts.switchoverUpcomingOnly(describe(upcoming))
+            parts += recentLines()
+            parts += Prompts.SWITCHOVER_WRITE_NOW
+
+            // Short creative line; keep latency down.
+            val response = ask(parts, BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.LOW).build(), 2000L)
+            val line = if (response.stopReason().orElse(null) == BetaStopReason.REFUSAL) {
+                Prompts.switchoverFallback(describe(upcoming))
+            } else {
+                clean(response.text())
+            }
+            remember(line)
+            line
         }
-        val tagline = Station.TAGLINES[taglinesUsed++ % Station.TAGLINES.size]
-        return "Work in a natural station ID this time, using the station's tagline \"$tagline\" " +
-            "(say it as written; it can open or close what you say)."
-    }
 
     private fun describe(t: Track) = "\"${t.name}\" by ${t.artists} (album \"${t.album}\", ${t.year})"
 
     companion object {
-        // PERSONA and SWITCHOVER_GUIDE mirror rj/prompts.py (the PC version keeps all prompt text there).
-        val PERSONA = """
-            You are "RJ Nova", the late-night host on ${Station.NAME} ${Station.FREQUENCY}, a fictional radio
-            station playing ${Station.FORMAT}. You're on air for a single listener. You talk between songs,
-            and sometimes over the end of a song, like a real radio host. If a song from outside the
-            station's usual era or genre comes up, just roll with it.
+        /** Let the moment play at least this long before the RJ comes in. */
+        const val SETTLE_IN_S = 2.5
 
-            How you talk:
-            - Your humor is observational, like a funny friend riffing, not a comedian telling jokes. Notice something
-              amusing about everyday life, culture, or the moment a song lives in (what people were wearing, doing,
-              or worrying about back then, how we listen to music now, the small absurdities of modern life).
-            - Dry, relaxed and confident. Let the funny part land on its own; don't announce it, explain it, or laugh at it.
-            - No forced jokes: no puns for their own sake, no setup-and-punchline, no "speaking of..." segues. If nothing
-              genuinely funny comes to mind, an easygoing, warm line is better than a strained joke.
-            - Vary how you open; don't fall into the same pattern every time.
-            - Only state facts you're confident about. If you're unsure about a song or artist, talk about the vibe
-              or the moment instead.
-            - When you mention the frequency, say it in words: "${Station.FREQUENCY_SPOKEN}".
-            - What you write goes straight to a text-to-speech voice, so write plain spoken English: no emojis,
-              hashtags, stage directions, markdown, or quotation marks around the whole thing.
-        """.trimIndent()
+        /** What the voice should read: no stray quote marks wrapped around (or left dangling on) the line. */
+        fun clean(line: String) = line.trim().trim('"', '“', '”').trim()
 
-        val SWITCHOVER_GUIDE = """
-            This is a break between two songs: the one that just finished and the one coming up.
-            - Length: 2 to 4 sentences, about 10 to 20 seconds when spoken. Never longer.
-            - Introduce the next song and artist naturally, the way a radio host would.
-            - Don't start with "That was ..." every time; sometimes open with an observation, sometimes with the
-              next song, sometimes with the mood.
-        """.trimIndent()
+        /** Midnight to 5 a.m. is still "late night", not "morning" (otherwise: "before coffee" jokes at 12:30 a.m.). */
+        fun partOfDay(hour: Int) = when {
+            hour < 5 -> "late night, after midnight"
+            hour < 12 -> "morning"
+            hour < 17 -> "afternoon"
+            hour < 21 -> "evening"
+            else -> "night"
+        }
+
+        /**
+         * Where to actually start talking, given how long the voiced line really is.
+         *
+         * Claude picks the moment and a start; the voiced line's real length is only known later.
+         * Keep the start a little into the moment (let the hook land), and if the line would run
+         * past the end of the moment, move it earlier as far as that rule allows.
+         * Returns (start seconds, note), where the note says what was adjusted, if anything.
+         */
+        fun fitDropIn(pick: DropInPick, speechS: Double): Pair<Double, String> {
+            val mStart = pick.momentStartS
+            val mEnd = pick.momentEndS
+            var start = pick.startS
+            val notes = mutableListOf<String>()
+            if (start < mStart + SETTLE_IN_S) {
+                start = mStart + SETTLE_IN_S
+                notes += "moved later to let the moment land"
+            }
+            if (start + speechS > mEnd && start > mStart + SETTLE_IN_S) {
+                start = maxOf(mStart + SETTLE_IN_S, mEnd - speechS)
+                notes += "moved earlier to finish inside the moment"
+            }
+            if (start + speechS > mEnd + 1) notes += "runs %.1fs past the moment".format(java.util.Locale.US, start + speechS - mEnd)
+            return start to notes.joinToString("; ")
+        }
     }
 }

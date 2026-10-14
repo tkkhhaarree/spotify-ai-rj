@@ -60,6 +60,7 @@ class RJService : Service() {
             val api = SpotifyApi(SpotifyAuth.get(this@RJService))
             val onAir = OnAir(
                 api, RJ.writer(this@RJService), RJ.voice(this@RJService), RJ.settings(this@RJService),
+                Lyrics(java.io.File(filesDir, "lyrics")),
             ) { RJ.status.value = it }
             try {
                 onAir.run()

@@ -10,6 +10,7 @@ data class Track(
     val id: String,
     val name: String,
     val artists: String,
+    val mainArtist: String, // the first-listed artist (for lyrics lookups)
     val album: String,
     val year: String,
     val durationMs: Long,
@@ -73,6 +74,12 @@ class SpotifyApi(private val auth: SpotifyAuth) {
     suspend fun pause() { request("PUT", "/me/player/pause") }
     suspend fun next(deviceId: String? = null) { request("POST", "/me/player/next" + device("?", deviceId)) }
     suspend fun previous() { request("POST", "/me/player/previous") }
+    suspend fun seek(positionMs: Long) { request("PUT", "/me/player/seek?position_ms=$positionMs") }
+
+    /** Spotify's own volume for the device (0-100). Some devices refuse remote volume control. */
+    suspend fun setVolume(percent: Int, deviceId: String? = null) {
+        request("PUT", "/me/player/volume?volume_percent=${percent.coerceIn(0, 100)}" + device("&", deviceId))
+    }
 
     /** Makes [deviceId] the active Spotify player again (without starting playback). */
     suspend fun transferTo(deviceId: String) {
@@ -88,6 +95,7 @@ class SpotifyApi(private val auth: SpotifyAuth) {
             id = json.getString("id"),
             name = json.getString("name"),
             artists = (0 until artists.length()).joinToString(", ") { artists.getJSONObject(it).getString("name") },
+            mainArtist = if (artists.length() > 0) artists.getJSONObject(0).getString("name") else "",
             album = album.getString("name"),
             year = album.optString("release_date").take(4),
             durationMs = json.getLong("duration_ms"),

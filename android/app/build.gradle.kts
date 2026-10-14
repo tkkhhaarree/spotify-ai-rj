@@ -33,10 +33,9 @@ android {
         buildConfigField("String", "ANTHROPIC_API_KEY", "\"${env("ANTHROPIC_API_KEY")}\"")
         buildConfigField("String", "RJ_MODEL", "\"${env("RJ_MODEL", "claude-opus-5-5")}\"")
         buildConfigField("float", "RJ_VOICE_SPEED", "${env("RJ_VOICE_SPEED", "1.2")}f")
-        // Transition timing, shared with phase3.py. The lead time is phone-specific (Kokoro is slower there).
+        // Normal-link transition timing, shared with phase3.py (defaults for the Settings screen).
         buildConfigField("float", "RJ_TALK_OVER_SECONDS", "${env("RJ_TALK_OVER_SECONDS", "11")}f")
         buildConfigField("float", "RJ_OVERLAP_SECONDS", "${env("RJ_OVERLAP_SECONDS", "5")}f")
-        buildConfigField("float", "RJ_PHONE_LEAD_SECONDS", "${env("RJ_PHONE_LEAD_SECONDS", "90")}f")
 
         // sherpa-onnx ships native libraries for 4 CPU types; the phone only needs 64-bit ARM.
         ndk { abiFilters += "arm64-v8a" }
@@ -74,6 +73,7 @@ dependencies {
     // sherpa-onnx 1.13.8 (on-device Kokoro TTS), from github.com/k2-fsa/sherpa-onnx/releases
     implementation(files("libs/sherpa-onnx-1.13.8.aar"))
     testImplementation(libs.junit)
+    testImplementation(libs.org.json) // Android's org.json is only a stub in JVM unit tests
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

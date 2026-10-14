@@ -325,6 +325,28 @@ Secrets go in a local `.env` file that is **never committed**.
 - **Station IDs:** they felt like they came after the song had ended (many songs fade or go near-silent in their last seconds), so `IDENT_OVER_A_S` went 1.5 → **3.5s** before the end. The idents were rewritten **longer and more varied**, with "you're tuned in to / you're listening to / stay right where you are / still with us?" lead-ins: 6 variants, **3.9–5.2s** each (was about 2.5–3.5s). The talk-break log now says "vocals start straight away" instead of "unknown" when the next song opens with vocals.
 - ✅ **User: talk breaks "landed good", and their endings matched the next song's vocals pretty accurately.** Hitting the post from timed lyrics (first sung line) plus timing the start from the voiced line's real length (`speech − intro` before the end, song B starting by itself) works in practice. Talk-break length (18–26s) is kept as is.
 
+### 2026-10-14 (late): Android catches up with the PC: format clock, idents, talk breaks, drop-ins
+- **Goal:** bring the phone app in line with `phase4.py`, and rework its screens where the new show changes what the settings mean. Built and checked on the PC; **not yet installed on the phone** (it wasn't connected).
+- **Ported (each file mirrors its PC counterpart):**
+  - `Station.kt`: now **98.8 FM** (it still said 88.8), plus `FORMAT_MIX` and the 6 `IDENTS`.
+  - `FormatClock.kt` (shuffle bag, `Moment` enum), `Prompts.kt` (all of `rj/prompts.py`; `RJWriter.kt` now holds only logic, like `writer.py`), `Lyrics.kt` (LRCLIB with retries, honest statuses and a per-track cache in the app's files, `ending_excerpt`, `first_vocal` with credit-line skipping).
+  - `RJWriter.kt`: `planDropIn` (structured output through the Java SDK's `BetaJsonOutputFormat`, medium effort), `writeLink` with hit-the-post timing, `fitDropIn`, `clean()`, and one "lines said" counter for everything.
+  - `OnAir.kt` is now the phase-4 show. On each song change it deals the ending from the clock, prefetches the next song's lyrics, and plans drop-ins in the background. Talk breaks hit the post (`speech − intro` before the end, so song A plays out and song B starts by itself) and fall back to a normal link when the vocals start straight away. Idents start 3.5 s before the end. The transition engine is the tested one, with its pause guard, learned start-up latency and no-active-device recovery. `goOnAir` now waits for the exact start time itself, from a fresh position reading.
+- **Phone-specific choices:**
+  - **Talk breaks are prepared 120 s ahead** (new setting, which replaces `RJ_PHONE_LEAD_SECONDS`). A talk break timed to a long intro can run 30 s+, and the phone voices at ~2.2× real time.
+  - **Idents are voiced once and kept on the phone** (`RJVoice.synthCached`, keyed by text + voice speed), so later shows don't spend ~70 s voicing them. Until the first voicing finishes, a station ID ending becomes a straight segue.
+  - A talk break that's ready too late to hit the post runs as a normal link. If Spotify has already moved on, it uses the old "pause song B, talk, restart it" path.
+  - **Drop-in dip:** Android's audio-focus dip by default: focus first, then the voice 0.6 s later. An experimental **Spotify volume** mode (level slider, default 80% like the PC) uses Web API volume and falls back to Android's dip if the phone refuses. Untested: if Spotify's volume moves the phone's media volume, the RJ gets quieter too.
+- **Screens:**
+  - Main screen: a **Test mode** switch (the PC's `--jump`). In test mode, talk breaks and idents are prepared straight away and the app jumps once they're ready. The main screen also shows this song's ending ("Drop-in at 3:58.0 (moment 3:51.7–4:19.0)") and an **on-air log** of recent events, so a test can be read without logcat.
+  - Settings, reorganized: Voice; a note on the format mix (set in code); Talk breaks (prepare-ahead, hold dip); Normal links (the old talk-over/overlap sliders, now only for songs that start singing straight away); Drop-ins (dip mode + level); Writing (model).
+- **Checked on the PC** with a JVM unit test (`ShowLogicTest`):
+  - The format clock deals the exact mix every 10 songs.
+  - `Lyrics.endingExcerpt`/`firstVocal` produce **exactly the PC's output on all 33 cached songs**. This caught a rounding difference: Java rounds ties up, while Python rounds them to even (LRC times like 12.25), so Kotlin now formats the Python way.
+  - `fitDropIn` matches `fit_drop_in`.
+  - Live calls: LRCLIB found Rebel Yell (vocals at 23.9 s, and the second lookup came from the cache). Claude's structured drop-in pick parsed fine (the "more, more, more" chant, RJ in at 3:58, 8.8 s to plan). A hit-the-post talk break came out at 107 words for a ~34 s target.
+- **To do on the phone:** install, then a test-mode run. Watch voicing times for long talk breaks, the drop-in dip depth (try both modes), whether idents land as the song ends, and whether talk breaks hit the post as they do on the PC.
+
 ## 8. Learning notes (AI/ML voice)
 
 *Fill in as we go. Topics to cover:*

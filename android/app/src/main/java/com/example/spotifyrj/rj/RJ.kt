@@ -2,6 +2,7 @@ package com.example.spotifyrj.rj
 
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 /** App-wide RJ pieces, shared by the screen and the background service. */
 object RJ {
@@ -19,8 +20,27 @@ object RJ {
 
     /** The one writer, so the RJ's memory of recent lines carries across the show. */
     fun writer(context: Context): RJWriter =
-        writer ?: synchronized(this) { writer ?: RJWriter(settings(context)).also { writer = it } }
+        writer ?: synchronized(this) { writer ?: RJWriter(settings(context)::model).also { writer = it } }
 
     val onAir = MutableStateFlow(false)
     val status = MutableStateFlow("Off air")
+
+    /** What the current song's ending gets, e.g. "Drop-in at 3:22.5 (moment 3:18.0–3:35.0)". */
+    val moment = MutableStateFlow("")
+
+    /**
+     * Test mode (the PC's --jump): skip ahead to each moment, then on to the next song, so a test
+     * doesn't mean listening to whole songs. Not saved: it's off whenever the app starts.
+     */
+    val jumpMode = MutableStateFlow(false)
+
+    /** The show's recent events (newest last), shown on the main screen so a test can be read without logcat. */
+    val events = MutableStateFlow<List<String>>(emptyList())
+
+    fun event(text: String) {
+        val stamp = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+        events.update { (it + "$stamp  $text").takeLast(MAX_EVENTS) }
+    }
+
+    private const val MAX_EVENTS = 40
 }

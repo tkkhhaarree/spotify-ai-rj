@@ -7,7 +7,7 @@
 - Small per-request instructions (time, station ID, memory, timing rules).
 
 rj/writer.py decides which of these to use when; it holds no prompt text itself.
-The Android app mirrors PERSONA and the switchover guide in RJWriter.kt.
+The Android app mirrors this file in android/.../rj/Prompts.kt: change both together.
 """
 
 from rj import station

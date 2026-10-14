@@ -10,150 +10,491 @@ import com.example.spotifyrj.spotify.Track
 import com.k2fsa.sherpa.onnx.GeneratedAudio
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
- * The RJ show loop: a port of phase3.py for the phone.
+ * The RJ show: a port of phase4.py for the phone. Each song ending gets one of four moments,
+ * dealt from the format clock ([Station.FORMAT_MIX], a shuffle bag so the mix holds every 10 songs):
+ *
+ *   straight     the next song just starts, no talk
+ *   station ID   a short pre-voiced station ident as one song hands over to the next
+ *   talk break   the RJ talks over the ending and the next song's intro, timed so his last word
+ *                lands as its vocals start ("hitting the post"); a normal link if we can't tell
+ *   drop-in      the RJ talks over a closing hook (Claude picks the moment from timed lyrics);
+ *                if there's no good spot in this song, it becomes a talk break
+ *
+ * A normal link is phase3.py's transition:
  *
  *   song A ────────────╲ fading ╲__ (paused here if the RJ is still talking)
  *              🎙️ RJ talking ─────────────────────────╮
  *                                 song B (ducked) ────┴──↗ full volume once the RJ stops
  *
- * Differences from the PC: the link is written + voiced in the background starting
- * LEAD seconds before the end (Kokoro takes ~40 s on the phone), and Spotify is ducked by
- * Android audio focus instead of Web API volume steps.
+ * Differences from the PC: Kokoro takes ~2.2x real time on the phone, so talk breaks are written
+ * and voiced well ahead ([RJSettings.talkBreakLeadSeconds]) and idents are voiced once and kept;
+ * Spotify is dipped by Android audio focus instead of Web API volume steps (drop-ins can use
+ * Spotify's volume instead, see [RJSettings.dropInDip]).
  */
 class OnAir(
     private val api: SpotifyApi,
     private val writer: RJWriter,
     private val voice: RJVoice,
     private val settings: RJSettings,
+    private val lyrics: Lyrics,
     private val status: (String) -> Unit,
 ) {
-    // Read fresh from Settings each time, so changes apply to the next link.
-    private val leadS get() = settings.leadSeconds.toDouble()
+    // Read fresh from Settings each time, so changes apply to the next moment.
     private val talkOverS get() = settings.talkOverSeconds.toDouble()
-    private val overlapMs get() = (settings.overlapSeconds * 1000).toLong()
+    private val overlapSettingMs get() = (settings.overlapSeconds * 1000).toLong()
     private val holdDipMs get() = (settings.holdDipSeconds * 1000).toLong()
+    private val talkBreakLeadS get() = settings.talkBreakLeadSeconds.toDouble()
+    private val jump get() = RJ.jumpMode.value
 
     /** How long it takes to get song B playing (Spotify round trips); learned per transition. */
     private var startLatencyMs = 1000L
 
-    private class Prepared(val nextId: String, val line: String, val audio: GeneratedAudio)
+    /** A voiced drop-in, ready to go. [startS] is when he starts talking, seconds into the song. */
+    private class DropIn(
+        val pick: RJWriter.DropInPick,
+        val audio: GeneratedAudio,
+        val speechS: Double,
+        val startS: Double,
+        val timingNote: String,
+        val planS: Double,
+    )
 
-    suspend fun run() = coroutineScope {
+    /** [plan] is null when there's no drop-in in this song, and [reason] says why. */
+    private class DropInResult(val plan: DropIn?, val reason: String)
+
+    /** Something said as one song hands over to the next: a talk break, a normal link, or a station ident. */
+    private data class Switch(
+        val nextId: String?, // the song it was written for (null for idents: they fit any song)
+        val line: String,
+        val audio: GeneratedAudio,
+        val speechS: Double,
+        val startBeforeEndS: Double, // he starts this long before song A ends
+        val overlapMs: Long?, // song B starts this long before he finishes (null: the Settings value)
+        val pauseSongA: Boolean, // false: song A plays out and Spotify starts song B by itself
+        val introS: Double? = null, // hitting the post: song B's vocals start this far in
+        val note: String = "", // why it's a normal link, if it is
+        val prepS: Double = 0.0,
+    )
+
+    private fun log(text: String) {
+        Log.i(TAG, text)
+        RJ.event(text)
+    }
+
+    suspend fun run() = supervisorScope {
         status("Loading voice...")
         voice.load()
-        status("On air, waiting for music")
+        val idents = async { voiceIdents() }
+        val clock = FormatClock()
+        var identsPlayed = 0
 
         var currentId: String? = null
-        var preparing: Deferred<Prepared?>? = null
-        var done = false // already talked (or gave up) for the current song
+        var kind = Moment.STRAIGHT // what this song's ending gets
+        var planJob: Deferred<DropInResult>? = null
+        var plan: DropIn? = null // drop-in
+        var switchJob: Deferred<Switch?>? = null
+        var switch: Switch? = null // talk break / station ID
+        var done = false // this song's moment has happened (or been given up)
+        var jumped = false
+        var holdUntilS = 0.0 // test mode: don't jump within this song before this many seconds in
+        var holdNextS = 0.0 // ...set for the next song after a talk break / ident, to hear its vocals land
 
-        while (isActive) {
-            val playback = try {
-                api.playback()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SpotifySessionExpired) {
-                throw e // login is gone: stop the show with a clear message
-            } catch (e: Exception) {
-                Log.w(TAG, "Polling failed: ${e.message}")
-                delay(POLL_SLOW_MS)
-                continue
-            }
-            val track = playback?.track
-            if (playback == null || track == null || !playback.isPlaying) {
-                delay(POLL_SLOW_MS)
-                continue
-            }
+        log("On air" + if (jump) " (test mode: jumping ahead to each moment)" else "")
+        status("On air, waiting for music")
+        try {
+            while (isActive) {
+                try {
+                    val playback = api.playback()
+                    val track = playback?.track
+                    if (playback == null || track == null || !playback.isPlaying) {
+                        delay(POLL_SLOW_MS)
+                        continue
+                    }
+                    val durationS = track.durationMs / 1000.0
+                    val progressS = playback.progressMs / 1000.0
+                    val remainingS = durationS - progressS
 
-            if (track.id != currentId) {
-                // Spotify moved on before our cut-in (e.g. Crossfade/Automix, or the link was late):
-                // pause the new song, talk, and restart it from the top.
-                val ready = preparing?.takeIf { it.isCompleted }?.await()
-                if (currentId != null && !done && ready != null && ready.nextId == track.id) {
-                    goOnAir(ready, playback, alreadyChanged = true)
-                }
-                preparing?.cancel()
-                preparing = null
-                done = false
-                currentId = track.id
-                Log.i(TAG, "Now playing: ${track.name} — ${track.artists}")
-                status("♪ ${track.name} — ${track.artists}")
-                continue
-            }
+                    if (track.id != currentId) {
+                        // A talk break that was ready but didn't get to air before Spotify moved on (it was
+                        // late, or Crossfade/Automix): pause the new song, talk, restart it from the top.
+                        val late = switchJob?.takeIf { it.isCompleted && !it.isCancelled }?.await() ?: switch
+                        if (currentId != null && !done && kind == Moment.TALK_BREAK && late?.nextId == track.id) {
+                            log("talk break for '${track.name}' missed its moment; running it now")
+                            goOnAir(late.copy(pauseSongA = true, overlapMs = null), playback, alreadyChanged = true)
+                        }
+                        planJob?.cancel()
+                        switchJob?.cancel()
+                        planJob = null; plan = null; switchJob = null; switch = null
+                        done = false; jumped = false
+                        holdUntilS = holdNextS; holdNextS = 0.0
+                        currentId = track.id
+                        kind = clock.next()
+                        log("♪ ${track.name} — ${track.artists} (${minSec(durationS)}) → ending: ${kind.label}")
+                        status("♪ ${track.name} — ${track.artists}")
+                        RJ.moment.value = "This song's ending: ${kind.label}"
+                        launch { prefetchNext() }
+                        if (kind == Moment.DROP_IN) planJob = async { planDropIn(track) }
+                        continue
+                    }
 
-            val remaining = (track.durationMs - playback.progressMs) / 1000.0
-            if (preparing == null && !done && remaining <= leadS) {
-                val upcoming = try {
-                    api.queue().firstOrNull()
-                } catch (e: SpotifySessionExpired) {
+                    // ── Drop-in ──
+                    if (kind == Moment.DROP_IN && !done) {
+                        val job = planJob
+                        val ready = plan
+                        if (ready == null && job != null && job.isCompleted) {
+                            planJob = null
+                            val result = job.await()
+                            var p = result.plan
+                            var reason = result.reason
+                            if (p != null && progressS > p.startS - 1) {
+                                p = null
+                                reason = "that moment has already passed"
+                            }
+                            if (p != null) {
+                                plan = p
+                                log("plan: moment ${mmss(p.pick.momentStartS)}–${mmss(p.pick.momentEndS)}, RJ in at " +
+                                    "${mmss(p.startS)} for ${secs(p.speechS)} (planned in ${secs(p.planS)}) · ${p.pick.moment}")
+                                if (p.timingNote.isNotEmpty()) log("timing: Claude said ${mmss(p.pick.startS)}, ${p.timingNote}")
+                                RJ.moment.value = "Drop-in at ${mmss(p.startS)} " +
+                                    "(moment ${mmss(p.pick.momentStartS)}–${mmss(p.pick.momentEndS)})"
+                            } else {
+                                log("no drop-in ($reason) → talk break instead")
+                                kind = Moment.TALK_BREAK
+                                RJ.moment.value = "This song's ending: talk break (no drop-in spot)"
+                            }
+                        } else if (ready != null && jump && !jumped) {
+                            if (progressS >= holdUntilS) {
+                                jumped = true
+                                val target = maxOf(ready.startS - JUMP_LEAD_S, 0.0)
+                                if (target > progressS) {
+                                    api.seek((target * 1000).toLong())
+                                    log("(jumped to ${mmss(target)})")
+                                    delay(500)
+                                    continue
+                                }
+                            }
+                        } else if (ready != null && ready.startS - progressS <= 3) {
+                            dropIn(ready, playback)
+                            done = true
+                            status("♪ ${track.name} — ${track.artists}")
+                            log("drop-in done; the song plays out, next song starts clean")
+                            if (jump) {
+                                delay(JUMP_AFTER_MS)
+                                api.next()
+                                delay(1000)
+                            }
+                            continue
+                        }
+                    }
+
+                    // ── Straight ──
+                    if (kind == Moment.STRAIGHT && jump && !jumped && remainingS > JUMP_STRAIGHT_S + 5 && progressS >= holdUntilS) {
+                        jumped = true
+                        api.seek(((durationS - JUMP_STRAIGHT_S) * 1000).toLong())
+                        log("(jumped near the end to hear the straight segue)")
+                        continue
+                    }
+
+                    // ── Talk break / station ID ──
+                    if ((kind == Moment.TALK_BREAK || kind == Moment.STATION_ID) && !done) {
+                        // Test mode prepares straight away and jumps once it's ready.
+                        if (switchJob == null && switch == null && (remainingS <= talkBreakLeadS || jump)) {
+                            switchJob = if (kind == Moment.TALK_BREAK) {
+                                async { prepareTalkBreak(track) }
+                            } else {
+                                val n = identsPlayed++
+                                async { prepareIdent(idents, n) }
+                            }
+                        }
+                        val job = switchJob
+                        if (switch == null && job != null && job.isCompleted) {
+                            switchJob = null
+                            val s = job.await()
+                            if (s == null) {
+                                done = true // nothing to say this time (reason already logged)
+                                RJ.moment.value = "This song's ending: straight into the next song"
+                            } else {
+                                switch = s
+                                if (kind == Moment.TALK_BREAK) {
+                                    val post = if (s.introS != null) "hits the post: next song's vocals at ${secs(s.introS)}"
+                                    else "normal link (${s.note})"
+                                    log("talk break ready: ${secs(s.speechS)}, starts ${secs(s.startBeforeEndS)} before " +
+                                        "the end · $post (prepared in ${secs(s.prepS)})")
+                                    RJ.moment.value = "Talk break, ${secs(s.speechS)}, starts ${secs(s.startBeforeEndS)} " +
+                                        "before the end" + if (s.introS != null) " (hits the post)" else ""
+                                } else {
+                                    RJ.moment.value = "Station ID, ${secs(s.startBeforeEndS)} before the end"
+                                }
+                            }
+                        }
+                        val s = switch
+                        if (s != null) {
+                            if (jump && !jumped && progressS >= holdUntilS) {
+                                jumped = true
+                                val target = durationS - s.startBeforeEndS - JUMP_LEAD_S
+                                if (target > progressS + 3) {
+                                    api.seek((target * 1000).toLong())
+                                    log("(jumped to ${mmss(target)})")
+                                    delay(500)
+                                    continue
+                                }
+                            }
+                            // goOnAir waits for the exact moment itself, from a fresh position reading.
+                            if (remainingS <= s.startBeforeEndS + PRECISE_START_S) {
+                                if (s.nextId == null || s.nextId in api.nearFrontIds()) {
+                                    // Ready too late to hit the post: run it as a normal link instead.
+                                    val late = s.introS != null && remainingS < s.startBeforeEndS - LATE_S
+                                    if (late) log("talk break ready late; normal link timing instead")
+                                    goOnAir(if (late) s.copy(pauseSongA = true, overlapMs = null) else s, playback, alreadyChanged = false)
+                                } else {
+                                    log("queue changed since the talk break was written; skipping it")
+                                }
+                                done = true
+                                // Test mode: let the next song's vocals come in before skipping ahead in it.
+                                holdNextS = (s.introS ?: 3.0) + 5
+                                continue
+                            }
+                        }
+                    }
+
+                    val near = (kind == Moment.DROP_IN && plan != null && !done && plan.startS - progressS < 6) ||
+                        remainingS < 30
+                    delay(if (near) POLL_FAST_MS else POLL_SLOW_MS)
+                } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
-                    null
-                }
-                if (upcoming == null) {
-                    done = true // nothing queued (or couldn't tell): stay quiet this time
-                } else {
-                    status("♪ ${track.name} — writing the link for '${upcoming.name}'...")
-                    preparing = async { prepare(track, upcoming) }
-                }
-            }
-
-            val ready = preparing?.takeIf { it.isCompleted }?.await()
-            if (!done && preparing?.isCompleted == true && ready == null) done = true // preparing failed
-            if (!done && ready != null && remaining <= talkOverS) {
-                val nearFront = try {
-                    api.nearFrontIds()
                 } catch (e: SpotifySessionExpired) {
-                    throw e
+                    throw e // login is gone: stop the show with a clear message
                 } catch (e: Exception) {
-                    emptyList()
+                    // A network blip or Spotify hiccup must never freeze or end the show.
+                    Log.w(TAG, "Show loop hiccup", e)
+                    log("⚠ ${e.javaClass.simpleName}: ${e.message?.lineSequence()?.firstOrNull()}; retrying in 3s")
+                    delay(3000)
                 }
-                if (ready.nextId in nearFront) {
-                    goOnAir(ready, playback, alreadyChanged = false)
-                } else {
-                    Log.i(TAG, "Queue changed since the link was written; skipping")
-                }
-                done = true
-                preparing = null
-                continue
             }
-
-            delay(if (remaining <= talkOverS + 4) POLL_FAST_MS else POLL_SLOW_MS)
+        } finally {
+            RJ.moment.value = ""
         }
     }
 
-    private suspend fun prepare(ended: Track, upcoming: Track): Prepared? = try {
+    // ── Preparing each kind of moment (runs in the background) ──────────────
+
+    /** Fetch (and cache) the next song's timed lyrics ahead of time. */
+    private suspend fun prefetchNext() {
+        try {
+            api.queue().firstOrNull()?.let { lyrics.fetch(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Prefetching lyrics failed: ${e.message}")
+        }
+    }
+
+    /** Voices the station idents, or loads them from the phone (voiced once, ever). */
+    private suspend fun voiceIdents(): List<Pair<String, GeneratedAudio>> {
         val t0 = SystemClock.elapsedRealtime()
-        val line = writer.writeLink(ended, upcoming)
-        val t1 = SystemClock.elapsedRealtime()
-        val audio = voice.synth(line)
-        val t2 = SystemClock.elapsedRealtime()
-        Log.i(TAG, "Link for '${upcoming.name}' ready: text %.1fs + voice %.1fs"
-            .format((t1 - t0) / 1000.0, (t2 - t1) / 1000.0))
-        status("Link for '${upcoming.name}' ready")
-        Prepared(upcoming.id, line, audio)
+        val ready = Station.IDENTS.mapNotNull { text ->
+            try {
+                text to voice.synthCached(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Voicing an ident failed", e)
+                null
+            }
+        }
+        log("station idents ready: ${ready.size} of ${Station.IDENTS.size} (${secs((SystemClock.elapsedRealtime() - t0) / 1000.0)})")
+        return ready
+    }
+
+    /** Timed lyrics → Claude's pick → voiced line. */
+    private suspend fun planDropIn(track: Track): DropInResult = try {
+        val durationS = track.durationMs / 1000.0
+        val found = lyrics.fetch(track)
+        val lines = found.lines
+        if (lines == null) {
+            DropInResult(null, found.status)
+        } else {
+            val upcoming = try {
+                api.queue().firstOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            val t0 = SystemClock.elapsedRealtime()
+            val pick = writer.planDropIn(track, upcoming, Lyrics.endingExcerpt(lines, durationS))
+            val planS = (SystemClock.elapsedRealtime() - t0) / 1000.0
+            if (!pick.dropIn || pick.line.isEmpty()) {
+                DropInResult(null, pick.reason.ifEmpty { "nothing to say" })
+            } else {
+                val audio = voice.synth(pick.line)
+                val speechS = audio.samples.size.toDouble() / audio.sampleRate
+                val (startS, note) = RJWriter.fitDropIn(pick, speechS)
+                if (startS + speechS > durationS - END_MARGIN_S) {
+                    DropInResult(null, "line (${secs(speechS)}) would run too close to the end of the song")
+                } else {
+                    DropInResult(DropIn(pick, audio, speechS, startS, note, planS), "")
+                }
+            }
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.e(TAG, "Preparing the link failed", e)
-        status("Couldn't prepare a link: ${e.message}")
+        Log.e(TAG, "Planning the drop-in failed", e)
+        DropInResult(null, "planning failed (${e.javaClass.simpleName})")
+    }
+
+    /** A switchover link, timed to hit the post when we know where the next song's vocals start. */
+    private suspend fun prepareTalkBreak(track: Track): Switch? = try {
+        val upcoming = api.queue().firstOrNull()
+        if (upcoming == null) {
+            log("talk break: nothing queued after this song")
+            null
+        } else {
+            status("♪ ${track.name} — writing the talk break for '${upcoming.name}'...")
+            val t0 = SystemClock.elapsedRealtime()
+            val upLyrics = lyrics.fetch(upcoming)
+            val vocals = Lyrics.firstVocal(upLyrics.lines, upcoming.name, upcoming.mainArtist)
+            if (vocals != null && vocals >= MIN_INTRO_S) {
+                val intro = minOf(vocals, MAX_INTRO_S)
+                val line = writer.writeLink(track, upcoming, introS = intro, totalS = TALK_OVER_A_S + intro)
+                val audio = voice.synth(line)
+                val speechS = audio.samples.size.toDouble() / audio.sampleRate
+                // Start so he finishes `intro` seconds after this song ends: song B starts by itself at
+                // the end of song A, and its vocals come in just as he stops.
+                Switch(
+                    nextId = upcoming.id, line = line, audio = audio, speechS = speechS,
+                    startBeforeEndS = (speechS - intro).coerceIn(MIN_OVER_A_S, MAX_OVER_A_S),
+                    overlapMs = 0L, pauseSongA = false, introS = intro,
+                    prepS = (SystemClock.elapsedRealtime() - t0) / 1000.0,
+                )
+            } else {
+                val line = writer.writeLink(track, upcoming)
+                val audio = voice.synth(line)
+                Switch(
+                    nextId = upcoming.id, line = line, audio = audio,
+                    speechS = audio.samples.size.toDouble() / audio.sampleRate,
+                    startBeforeEndS = talkOverS, overlapMs = null, pauseSongA = true,
+                    note = if (vocals != null) "vocals start straight away" else "next song's vocal start unknown: ${upLyrics.status}",
+                    prepS = (SystemClock.elapsedRealtime() - t0) / 1000.0,
+                )
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: SpotifySessionExpired) {
+        throw e
+    } catch (e: Exception) {
+        Log.e(TAG, "Preparing the talk break failed", e)
+        log("⚠ couldn't prepare the talk break: ${e.javaClass.simpleName}")
         null
     }
 
-    /** Talk over the end of song A and bring song B in under the RJ's last words. */
-    private suspend fun goOnAir(prepared: Prepared, playback: Playback, alreadyChanged: Boolean) {
+    private suspend fun prepareIdent(idents: Deferred<List<Pair<String, GeneratedAudio>>>, count: Int): Switch? {
+        if (!idents.isCompleted) {
+            log("station idents are still being voiced; straight into the next song this time")
+            return null
+        }
+        val list = idents.await()
+        if (list.isEmpty()) return null
+        val (line, audio) = list[count % list.size]
+        return Switch(
+            nextId = null, line = line, audio = audio, speechS = audio.samples.size.toDouble() / audio.sampleRate,
+            startBeforeEndS = IDENT_OVER_A_S, overlapMs = 0L, pauseSongA = false,
+        )
+    }
+
+    // ── Running the moments ─────────────────────────────────────────────────
+
+    /** Dip the music, say the line over the song, bring the music back up. */
+    private suspend fun dropIn(plan: DropIn, playback: Playback) {
+        val track = playback.track ?: return
+        // Time the start from a fresh position reading (it belongs to the request's midpoint).
+        val before = SystemClock.elapsedRealtime()
+        val fresh = api.playback()
+        val after = SystemClock.elapsedRealtime()
+        if (fresh?.track?.id != track.id) return
+        val voiceAt = (before + after) / 2 + (plan.startS * 1000).toLong() - fresh.progressMs
+        delay(maxOf(voiceAt - DIP_MS - SystemClock.elapsedRealtime(), 0))
+
+        val volume = playback.volumePercent
+            ?.takeIf { settings.dropInDip == RJSettings.DIP_SPOTIFY }
+            ?.let { SpotifyVolume(it, playback.deviceId) }
+        log("🎙️ RJ (over the song): ${plan.pick.line}")
+        status("🎙️ ${plan.pick.line}")
+        var playing: RJVoice.Playing? = null
+        try {
+            playing = if (volume != null && volume.fade(settings.dropInLevel, DIP_MS, 3)) {
+                voice.start(plan.audio, dip = false) // Spotify's own volume is already down
+            } else {
+                voice.start(plan.audio, dip = true, delayMs = DIP_MS) // Android dips Spotify, then he talks
+            }
+            playing.awaitEnd()
+            volume?.fade(1f, RISE_MS, 6)
+        } finally {
+            playing?.stop()
+            withContext(NonCancellable) { volume?.restore() }
+        }
+    }
+
+    /** Spotify's own volume for the drop-in dip, as fractions of the listener's normal volume. */
+    private inner class SpotifyVolume(private val normal: Int, private val deviceId: String?) {
+        private var level = 1f
+        private var works = true
+
+        /** False if Spotify refuses volume changes on this device (then we use Android's dip). */
+        suspend fun fade(to: Float, ms: Long, steps: Int): Boolean {
+            val from = level
+            for (i in 1..steps) {
+                if (!works) return false
+                try {
+                    api.setVolume((normal * (from + (to - from) * i / steps)).roundToInt(), deviceId)
+                    level = from + (to - from) * i / steps
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    works = false
+                    log("(Spotify won't take volume changes here; using Android's dip)")
+                    return false
+                }
+                delay(ms / steps)
+            }
+            return true
+        }
+
+        /** Never leave the listener's volume low, even on errors. */
+        suspend fun restore() {
+            if (level != 1f) runCatching { api.setVolume(normal, deviceId) }
+        }
+    }
+
+    /**
+     * Talk over the end of song A and hand over to song B (phase3.py's on_air). With
+     * [Switch.pauseSongA], song A is paused at its end if he's still talking and song B is brought
+     * in [Switch.overlapMs] before he finishes; without it, song A plays out and Spotify starts
+     * song B by itself under his voice (hitting the post, idents).
+     *
+     * [alreadyChanged]: Spotify has already moved to song B, so pause it, talk, and restart it from the top.
+     */
+    private suspend fun goOnAir(s: Switch, playback: Playback, alreadyChanged: Boolean) {
         val track = playback.track ?: return
         val t0 = SystemClock.elapsedRealtime()
-        fun log(event: String) = Log.i(TAG, "  [+%5dms] %s".format(SystemClock.elapsedRealtime() - t0, event))
+        fun log(event: String) = this.log("  [+%5dms] %s".format(Locale.US, SystemClock.elapsedRealtime() - t0, event))
         var paused = alreadyChanged
         var changed = alreadyChanged
         val deviceId = playback.deviceId // the phone, so we can wake it if Spotify drops it
+        val overlapMs = s.overlapMs ?: overlapSettingMs
 
         try {
             // Re-measure where song A is right now, timing the request so network delay doesn't
@@ -166,27 +507,31 @@ class OnAir(
                 if (fresh?.track?.id == track.id) {
                     songEnd = (before + after) / 2 + (track.durationMs - fresh.progressMs)
                 }
+                // Come in exactly startBeforeEnd before song A's end (this is what makes the post land).
+                delay(maxOf(songEnd - (s.startBeforeEndS * 1000).toLong() - SystemClock.elapsedRealtime(), 0))
             }
             if (alreadyChanged) api.pause()
-            status("🎙️ ${prepared.line}")
-            Log.i(TAG, "On air: ${prepared.line}")
-            val playing = voice.start(prepared.audio) // Spotify ducks via audio focus
-            log("RJ starts (%.1fs of speech); song A ends in %.1fs".format(
+            status("🎙️ ${s.line}")
+            this.log("🎙️ RJ: ${s.line}")
+            val playing = voice.start(s.audio) // Spotify ducks via audio focus
+            log("RJ starts (%.1fs of speech); song A ends in %.1fs".format(Locale.US,
                 playing.remainingMs() / 1000.0, (songEnd - SystemClock.elapsedRealtime()) / 1000.0))
             try {
               try {
                 // While the RJ talks: pause song A just before its end if the RJ is still going, and
                 // check often for Spotify moving on early, so any bleed is as short as possible.
-                var nextPoll = SystemClock.elapsedRealtime() + POLL_TALK_MS
                 // Starting song B takes a round trip or two to Spotify, so begin that much earlier
                 // to make the overlap you hear match the setting.
-                while (playing.remainingMs() > overlapMs + startLatencyMs) {
+                var nextPoll = SystemClock.elapsedRealtime() + POLL_TALK_MS
+                while (playing.remainingMs() > overlapMs + if (s.pauseSongA || paused) startLatencyMs else 0) {
                     val now = SystemClock.elapsedRealtime()
-                    if (!paused && now >= songEnd - PAUSE_GUARD_MS) {
+                    if (!s.pauseSongA || paused) {
+                        // Song A plays out; Spotify starts song B by itself under his voice.
+                    } else if (now >= songEnd - PAUSE_GUARD_MS) {
                         api.pause()
                         paused = true
-                        log("paused song A (planned, %.1fs before its end)".format((songEnd - now) / 1000.0))
-                    } else if (!paused && now >= nextPoll) {
+                        log("paused song A (planned, %.1fs before its end)".format(Locale.US, (songEnd - now) / 1000.0))
+                    } else if (now >= nextPoll) {
                         nextPoll = now + POLL_TALK_MS
                         val current = api.playback()?.track
                         if (current != null && current.id != track.id) {
@@ -194,7 +539,7 @@ class OnAir(
                             paused = true
                             changed = true
                             log("Spotify moved to '${current.name}' early (expected end in %.1fs); paused it"
-                                .format((songEnd - now) / 1000.0))
+                                .format(Locale.US, (songEnd - now) / 1000.0))
                         }
                     }
                     delay(50)
@@ -217,13 +562,13 @@ class OnAir(
                     val took = SystemClock.elapsedRealtime() - bringInStart
                     startLatencyMs = (startLatencyMs * 0.6 + took * 0.4).toLong().coerceIn(0, 3000)
                     log("song B ${if (changed) "restarted from 0:00" else "started (next)"} under the RJ, " +
-                        "%.1fs before the RJ ends (took %dms to start)".format(playing.remainingMs() / 1000.0, took))
+                        "%.1fs before the RJ ends (took %dms to start)".format(Locale.US, playing.remainingMs() / 1000.0, took))
                     if (!changed) {
                         delay(400)
                         if (api.playback()?.isPlaying != true) onDevice(deviceId, ::log) { api.play(it) }
                     }
                 } else {
-                    log("RJ finishing before song A ends; Spotify moves on by itself")
+                    log("RJ finishing; song A plays out and Spotify moves on by itself")
                 }
               } catch (e: CancellationException) {
                 throw e
@@ -273,8 +618,33 @@ class OnAir(
         }
     }
 
+    private fun mmss(seconds: Double) = Lyrics.mmss(seconds)
+    private fun minSec(seconds: Double) = "%d:%02d".format(Locale.US, (seconds / 60).toInt(), (seconds % 60).toInt())
+    private fun secs(seconds: Double) = "%.1fs".format(Locale.US, seconds)
+
     companion object {
         private const val TAG = "SpotifyRJ"
+
+        // Drop-ins (phase4.py)
+        private const val DIP_MS = 600L // the music dips this long before he starts talking
+        private const val RISE_MS = 1500L // ...and comes back up over this long after his last word (Spotify volume mode)
+        private const val END_MARGIN_S = 10.0 // a drop-in must finish at least this long before the song ends
+
+        // Talk breaks and idents (phase4.py)
+        private const val TALK_OVER_A_S = 10.0 // talk break: how much of the ending song the RJ talks over (aim)
+        private const val MIN_OVER_A_S = 2.0 // ...whatever his line's real length turns out to be
+        private const val MAX_OVER_A_S = 25.0
+        private const val MIN_INTRO_S = 1.5 // vocals sooner than this: a normal link instead
+        private const val MAX_INTRO_S = 25.0 // treat longer instrumental intros as "talk over the first 25 s"
+        private const val IDENT_OVER_A_S = 3.5 // station ident: start this long before the song ends (songs often fade out)
+        private const val PRECISE_START_S = 2.0 // hand over to goOnAir this long early; it waits for the exact moment
+        private const val LATE_S = 2.0 // a talk break this late can't hit the post any more
+
+        // Test mode (the PC's --jump)
+        private const val JUMP_LEAD_S = 8.0 // land this long before a drop-in, talk break or ident
+        private const val JUMP_AFTER_MS = 8000L // keep listening this long after a drop-in, then skip to the next song
+        private const val JUMP_STRAIGHT_S = 12.0 // straight: skip to this long before the end
+
         // Pause this long before our estimate of song A's end, so Spotify never gets to song B first.
         // (Only cuts a moment of song A that's already under the RJ's voice.)
         private const val PAUSE_GUARD_MS = 1500L
