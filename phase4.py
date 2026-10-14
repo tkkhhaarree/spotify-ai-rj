@@ -27,7 +27,7 @@ from rj.spotify_client import SpotifyLoginExpired, describe, get_spotify
 from rj.voice import RJVoice
 from rj.writer import RJWriter, fit_drop_in
 
-DROPIN_DUCK = 0.70  # Spotify volume while the RJ talks over a song that's still going (fraction of normal)
+DROPIN_DUCK = 0.80  # Spotify volume while the RJ talks over a song that's still going (fraction of normal)
 DIP_SECONDS = 0.6  # how fast the music dips as he comes in
 RISE_SECONDS = 1.5  # how fast it comes back up after his last word
 END_MARGIN_S = 10  # a drop-in must finish at least this long before the song ends

@@ -15,6 +15,11 @@ def _describe(track: dict) -> str:
     return f'"{track["name"]}" by {artists} (album "{track["album"]["name"]}", {year})'
 
 
+def _clean(line: str) -> str:
+    """What the voice should read: no stray quote marks wrapped around (or left dangling on) the line."""
+    return line.strip().strip('"“”').strip()
+
+
 def _part_of_day(hour: int) -> str:
     # Midnight to 5 a.m. is still "late night", not "morning" (otherwise: "before coffee" jokes at 12:30 a.m.).
     if hour < 5:
@@ -128,6 +133,7 @@ class RJWriter:
             return {"drop_in": False, "moment": "", "reason": "declined", "moment_start_seconds": 0,
                     "moment_end_seconds": 0, "start_seconds": 0, "line": ""}
         plan = json.loads(next(b.text for b in response.content if b.type == "text"))
+        plan["line"] = _clean(plan["line"])
         if plan["drop_in"] and plan["line"]:
             self.history.append(plan["line"])
         return plan
@@ -147,6 +153,6 @@ class RJWriter:
         if response.stop_reason == "refusal":
             line = prompts.SWITCHOVER_FALLBACK.format(upcoming=_describe(upcoming))
         else:
-            line = "".join(b.text for b in response.content if b.type == "text").strip()
+            line = _clean("".join(b.text for b in response.content if b.type == "text"))
         self.history.append(line)
         return line

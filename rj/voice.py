@@ -24,6 +24,7 @@ class RJVoice:
         self.voice_spec = voice or os.environ.get("RJ_VOICE", "am_michael")
         self.speed = speed or float(os.environ.get("RJ_VOICE_SPEED", "1.18"))  # <1 = more relaxed delivery
         self.pitch = pitch or float(os.environ.get("RJ_VOICE_PITCH", "1.0"))  # <1 = deeper
+        self.gain = float(os.environ.get("RJ_VOICE_GAIN", "1.2"))  # 1.2 = 20% louder
         self.style = self._blend(self.voice_spec)
 
     def _blend(self, spec: str) -> np.ndarray:
@@ -40,7 +41,18 @@ class RJVoice:
         if self.pitch != 1.0:
             n_out = int(len(audio) / self.pitch)
             audio = np.interp(np.linspace(0, len(audio) - 1, n_out), np.arange(len(audio)), audio)
-        return audio.astype(np.float32), sr
+        return self._louder(audio).astype(np.float32), sr
+
+    def _louder(self, audio: np.ndarray) -> np.ndarray:
+        """Apply RJ_VOICE_GAIN. Any rare peak that would clip is rounded off gently (soft limiting)
+        instead of crackling; normal speech never gets near it at moderate gains."""
+        audio = audio * self.gain
+        knee = 0.9
+        over = np.abs(audio) > knee
+        if over.any():
+            excess = np.abs(audio[over]) - knee
+            audio[over] = np.sign(audio[over]) * (knee + (1 - knee) * np.tanh(excess / (1 - knee)))
+        return audio
 
     @staticmethod
     def play(audio: np.ndarray, sr: int) -> None:

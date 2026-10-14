@@ -308,6 +308,12 @@ Secrets go in a local `.env` file that is **never committed**.
 - Live check: drop-in 24 words (~8s) on Tubthumping's chant with a time check; switchover 61 words (~18s) introducing Rebel Yell with a station ID and tagline.
 - **Drop-in timing within the moment (user):** don't come in the instant the hook starts; let it land and talk over the middle. The guide now says so ("for a repeating hook, let it go round once"). The schema now returns **`moment_start_seconds` / `moment_end_seconds` / `start_seconds`** (replacing the ambiguous `window_seconds`). `fit_drop_in()` in `rj/writer.py` checks it against the voiced line's real length: at least `SETTLE_IN_S` = 2.5s into the moment, moved earlier if the line would overrun the moment's end, with a note when adjusted. The logs show "moment A–B, RJ in at X". Dry run: he came in **2.5–13.8s into each moment**, and all lines finished inside it (no adjustments needed). Note: Song 2 wasn't skipped this run (picked 1:24–1:46); Claude's picks vary a little between runs.
 
+### 2026-10-14 (evening): `--jump` test of drop-ins, louder PC voice
+- **Test run (user):** a drop-in spot was found in **almost every song** (18 of 20 played). The only skips were Song 2 (*"the woo-hoo chorus is the explosive moment everyone waits for"*) and Nothing Compares 2 U. It came in 2.5–16s into each moment; lines ran 6.8–12.1s. One timing correction by `fit_drop_in` (The Hives: moved earlier to finish inside the moment). It handled songs beyond the test playlist too (White Wedding, Gimme All Your Lovin', It's My Life, We Built This City, Da Ya Think I'm Sexy?, Shout). The user changed the station frequency to 98.8 and set `DROPIN_DUCK` to 0.80.
+- **PC voice +20%:** new `RJ_VOICE_GAIN=1.2` in `.env`, applied in `RJVoice.synth()`, with a soft limiter above 0.9 so rare peaks round off instead of clipping. Measured: peak 0.72 → 0.86, loudness −24.2 → −22.6 dBFS (+1.6 dB).
+- Stray quote marks around or after Claude's lines are now stripped before voicing (`_clean()` in `rj/writer.py`).
+- Clarified: when there's no good drop-in spot, normal mode plays the regular switchover link. `--jump` just skips to the next song. Since drop-ins now happen on most songs, switchover links have become rare (open design question: add an occasional short line or station ID at the switchover after a drop-in?).
+
 ## 8. Learning notes (AI/ML voice)
 
 *Fill in as we go. Topics to cover:*
