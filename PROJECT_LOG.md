@@ -323,6 +323,7 @@ Secrets go in a local `.env` file that is **never committed**.
 - `phase4.py` restructured around the clock: each song's ending kind is logged ("→ ending: talk break"); one background worker prepares drop-ins, talk breaks and idents; `--jump` skips to before a drop-in, or to 50s before the end for the other kinds.
 - ✅ **User feedback on the format-clock `--jump` run: talk breaks that hit the post are "really coming good".** (Test playlist extended to 20 songs with long-intro tracks; `first_vocal()` now skips credit lines such as "☆Nirvana - Smells Like Teen Spirit"; `--jump` holds after a talk break or ident until the next song's vocals have landed.)
 - **Station IDs:** they felt like they came after the song had ended (many songs fade or go near-silent in their last seconds), so `IDENT_OVER_A_S` went 1.5 → **3.5s** before the end. The idents were rewritten **longer and more varied**, with "you're tuned in to / you're listening to / stay right where you are / still with us?" lead-ins: 6 variants, **3.9–5.2s** each (was about 2.5–3.5s). The talk-break log now says "vocals start straight away" instead of "unknown" when the next song opens with vocals.
+- ✅ **User: talk breaks "landed good", and their endings matched the next song's vocals pretty accurately.** Hitting the post from timed lyrics (first sung line) plus timing the start from the voiced line's real length (`speech − intro` before the end, song B starting by itself) works in practice. Talk-break length (18–26s) is kept as is.
 
 ## 8. Learning notes (AI/ML voice)
 
