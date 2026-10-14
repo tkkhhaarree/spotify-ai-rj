@@ -321,6 +321,7 @@ Secrets go in a local `.env` file that is **never committed**.
 - **Talk break, hitting the post:** `lyrics.first_vocal()` takes the next song's first sung line from its timed lyrics. Claude gets `SWITCHOVER_HIT_THE_POST` ("aim for ~10s + intro, last word as the vocals come in"). After voicing, he starts `speech − intro` seconds before song A ends (clamped 2–25s), song A plays out and song B starts by itself (`phase3.on_air(..., overlap=0, pause_song_a=False)`), so B's vocals land as he stops. Intros are capped at 25s; songs whose vocals start within 1.5s get a normal link. Examples: Rebel Yell's vocals start at 23.9s, Blitzkrieg Bop at 22.8s, The Look at 45.9s (capped), Basket Case at 0.05s (normal link).
 - **Drop-in with no good spot → talk break** instead.
 - `phase4.py` restructured around the clock: each song's ending kind is logged ("→ ending: talk break"); one background worker prepares drop-ins, talk breaks and idents; `--jump` skips to before a drop-in, or to 50s before the end for the other kinds.
+- ✅ **User feedback on the format-clock `--jump` run: talk breaks that hit the post are "really coming good".** (Test playlist extended to 20 songs with long-intro tracks; `first_vocal()` now skips credit lines such as "☆Nirvana - Smells Like Teen Spirit"; `--jump` holds after a talk break or ident until the next song's vocals have landed.)
 
 ## 8. Learning notes (AI/ML voice)
 
