@@ -346,6 +346,7 @@ Secrets go in a local `.env` file that is **never committed**.
   - `fitDropIn` matches `fit_drop_in`.
   - Live calls: LRCLIB found Rebel Yell (vocals at 23.9 s, and the second lookup came from the cache). Claude's structured drop-in pick parsed fine (the "more, more, more" chant, RJ in at 3:58, 8.8 s to plan). A hit-the-post talk break came out at 107 words for a ~34 s target.
 - **To do on the phone:** install, then a test-mode run. Watch voicing times for long talk breaks, the drop-in dip depth (try both modes), whether idents land as the song ends, and whether talk breaks hit the post as they do on the PC.
+- 🐛 **First phone run: "Tubthumping" got "no timed lyrics" in 2.5s (and cached it).** Cause: **Android's `org.json` returns the string `"null"` from `optString()` for a JSON `null`**; desktop `org.json`, used by the JVM unit tests, returns `""`. LRCLIB's exact lookup for that version returns `"syncedLyrics": null`, so the phone took the four letters "null" as lyrics, parsed no lines, skipped the search fallback and **cached a "not found"**. Fix: `Lyrics.syncedLyrics()` checks `isNull()` explicitly (exact lookup and search). Same guard (`JSONObject.str()`) applied to the Spotify device id (null for some devices, which would break the no-active-device recovery), queue ids and the account name. The bad cache entry was removed from the phone with `adb shell run-as com.example.spotifyrj` (debug build). Lesson: JVM tests with desktop org.json can't catch Android org.json quirks.
 
 ## 8. Learning notes (AI/ML voice)
 

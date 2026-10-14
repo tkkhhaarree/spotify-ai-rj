@@ -52,15 +52,23 @@ class Lyrics(private val cacheDir: File) {
             "track_name" to title, "artist_name" to artist, "album_name" to album,
             "duration" to Math.round(durationS).toString(),
         ))
-        (exact as? JSONObject)?.optString("syncedLyrics")?.takeIf { it.isNotEmpty() }?.let { return it }
+        (exact as? JSONObject)?.let(::syncedLyrics)?.let { return it }
         // Exact lookup failed: search, and accept a synced result whose length matches ours.
         val found = get("search", mapOf("track_name" to title, "artist_name" to artist)) as? JSONArray ?: return null
         return (0 until found.length()).map { found.getJSONObject(it) }
-            .filter { it.optString("syncedLyrics").isNotEmpty() && !it.isNull("duration") }
+            .filter { syncedLyrics(it) != null && !it.isNull("duration") }
             .filter { Math.abs(it.optDouble("duration") - durationS) <= MAX_DURATION_DIFF }
             .minByOrNull { Math.abs(it.optDouble("duration") - durationS) }
-            ?.optString("syncedLyrics")
+            ?.let(::syncedLyrics)
     }
+
+    /**
+     * The entry's synced lyrics, or null. Careful: LRCLIB sends "syncedLyrics": null for songs without
+     * them, and Android's org.json turns that into the string "null" with optString() (desktop
+     * org.json gives ""), which would look like lyrics. So check for JSON null explicitly.
+     */
+    private fun syncedLyrics(entry: JSONObject): String? =
+        if (entry.isNull("syncedLyrics")) null else entry.optString("syncedLyrics").takeIf { it.isNotBlank() }
 
     /** The parsed JSON reply, or null for a "not found" style reply; retries, then throws, on network failure. */
     private suspend fun get(endpoint: String, params: Map<String, String>): Any? {

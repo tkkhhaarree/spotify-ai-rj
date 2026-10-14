@@ -39,7 +39,7 @@ class SpotifyApi(private val auth: SpotifyAuth) {
             progressMs = json.optLong("progress_ms"),
             isPlaying = json.optBoolean("is_playing"),
             deviceName = device?.optString("name") ?: "?",
-            deviceId = device?.optString("id")?.takeIf { it.isNotEmpty() },
+            deviceId = device?.str("id"),
             volumePercent = device?.takeIf { !it.isNull("volume_percent") }?.optInt("volume_percent"),
         )
     }
@@ -59,10 +59,10 @@ class SpotifyApi(private val auth: SpotifyAuth) {
     suspend fun nearFrontIds(): List<String> {
         val json = request("GET", "/me/player/queue") ?: return emptyList()
         val ids = mutableListOf<String>()
-        json.optJSONObject("currently_playing")?.optString("id")?.takeIf { it.isNotEmpty() }?.let(ids::add)
+        json.optJSONObject("currently_playing")?.str("id")?.let(ids::add)
         val items = json.optJSONArray("queue")
         if (items != null) for (i in 0 until minOf(2, items.length())) {
-            items.getJSONObject(i).optString("id").takeIf { it.isNotEmpty() }?.let(ids::add)
+            items.getJSONObject(i).str("id")?.let(ids::add)
         }
         return ids
     }
@@ -143,3 +143,9 @@ class SpotifyException(val code: Int, val body: String) : Exception("Spotify API
     /** Spotify lost track of which device is playing (e.g. a paused phone dropped out). */
     val isNoActiveDevice: Boolean get() = code == 404 && "NO_ACTIVE_DEVICE" in body
 }
+
+/**
+ * A string field, or null if it's missing, empty or JSON null. (Android's org.json turns JSON null
+ * into the string "null" with optString(); desktop org.json doesn't, so tests on the PC can't catch it.)
+ */
+fun JSONObject.str(name: String): String? = if (isNull(name)) null else optString(name).takeIf { it.isNotEmpty() }

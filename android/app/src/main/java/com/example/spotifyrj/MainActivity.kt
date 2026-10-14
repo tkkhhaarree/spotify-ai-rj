@@ -44,6 +44,7 @@ import com.example.spotifyrj.spotify.Playback
 import com.example.spotifyrj.spotify.SpotifyApi
 import com.example.spotifyrj.spotify.SpotifyAuth
 import com.example.spotifyrj.spotify.Track
+import com.example.spotifyrj.spotify.str
 import com.example.spotifyrj.ui.theme.SpotifyRJTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -113,7 +114,7 @@ fun PlayerScreen(activity: ComponentActivity, auth: SpotifyAuth, api: SpotifyApi
         if (!loggedIn) return@LaunchedEffect
         try {
             val me = api.me()
-            account = "${me.optString("display_name")} (${me.optString("product")} plan)"
+            account = "${me.str("display_name") ?: me.str("id") ?: "?"} (${me.str("product") ?: "?"} plan)"
         } catch (e: Exception) {
             Log.e("SpotifyRJ", "Loading account failed", e)
             error = e.message
