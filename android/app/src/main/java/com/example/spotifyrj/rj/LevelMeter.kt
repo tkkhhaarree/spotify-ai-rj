@@ -70,19 +70,9 @@ class LevelMeter {
         latest.value = null
     }
 
-    /** What's playing, for the calibration log ("Tubthumping 3:12"). Set by the show. */
-    @Volatile var label: String = ""
-
     private suspend fun sample(v: Visualizer) {
         val m = Visualizer.MeasurementPeakRms()
-        var nextLog = 0L
         while (scope.isActive) {
-            // Calibration log, once a second (logcat only, tag SpotifyRJLevel): the 2 s level and where we are.
-            val now = SystemClock.elapsedRealtime()
-            if (now >= nextLog) {
-                nextLog = now + 1000
-                averageDb(2000)?.let { Log.i(LOG_TAG, "%.1f dB  %s".format(java.util.Locale.US, it, label)) }
-            }
             try {
                 if (v.getMeasurementPeakRms(m) == Visualizer.SUCCESS) {
                     // Values are in millibels (1/100 dB) relative to full scale; -9600 means silence.
@@ -114,7 +104,6 @@ class LevelMeter {
 
     companion object {
         private const val TAG = "SpotifyRJ"
-        private const val LOG_TAG = "SpotifyRJLevel"
         private const val SAMPLE_MS = 100L
         private const val KEEP_MS = 5000L
         private const val MIN_READINGS = 5

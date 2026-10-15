@@ -1,5 +1,11 @@
 package com.example.spotifyrj
 
+import com.example.spotifyrj.rj.RJ
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.content.pm.PackageManager
+import android.Manifest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -171,15 +177,32 @@ private fun DropInDip(settings: RJSettings) {
                     "quieter too, Spotify is changing the phone's media volume: switch back to Android's dip.",
             ) { settings.dropInLevel = it / 100 }
         }
-        var dynamic by remember { mutableStateOf(settings.dynamicDip) }
+        // Loudness-aware dips need the loudness meter, which needs the microphone permission (an Android
+        // rule for measuring the sound output; nothing is recorded). Asked for when the switch is turned on.
+        val context = LocalContext.current
+        fun hasMic() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        var dynamic by remember { mutableStateOf(settings.dynamicDip && hasMic()) }
+        val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            dynamic = granted
+            settings.dynamicDip = granted
+            if (granted) RJ.meter.start()
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Switch(checked = dynamic, onCheckedChange = { dynamic = it; settings.dynamicDip = it })
+            Switch(checked = dynamic, onCheckedChange = { on ->
+                if (on && !hasMic()) {
+                    askMic.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    dynamic = on
+                    settings.dynamicDip = on
+                    if (on) RJ.meter.start()
+                }
+            })
             Text("Loudness-aware dips", style = MaterialTheme.typography.bodyLarge)
         }
         Text(
-            "Measures the music just before the RJ talks: loud passages get the usual dip, quiet ones less or " +
-                "none. Needs the loudness meter (main screen). Off by default until it's calibrated; the on-air " +
-                "log shows each measured level either way.",
+            "Measures the music just before the RJ talks: loud passages get the usual dip, quiet ones (soft " +
+                "intros, fade-outs) little or none. Android asks for the microphone permission to measure the " +
+                "sound output; nothing is recorded.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
