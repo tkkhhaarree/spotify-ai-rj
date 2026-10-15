@@ -33,6 +33,24 @@ class RJService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var show: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var onAir: OnAir? = null
+
+    /**
+     * Debug builds only: lets the PC trigger a test drop-in over USB, at a spot in a song we choose:
+     *   adb shell am broadcast -a com.example.spotifyrj.TEST_DROPIN
+     */
+    private val testReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            scope.launch { onAir?.testDropIn() }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        if (com.example.spotifyrj.BuildConfig.DEBUG) {
+            registerReceiver(testReceiver, android.content.IntentFilter(ACTION_TEST_DROPIN))
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -66,6 +84,7 @@ class RJService : Service() {
                 api, RJ.writer(this@RJService), RJ.voice(this@RJService), RJ.settings(this@RJService),
                 Lyrics(java.io.File(filesDir, "lyrics")),
             ) { RJ.status.value = it }
+            this@RJService.onAir = onAir
             try {
                 onAir.run()
             } catch (e: CancellationException) {
@@ -80,6 +99,7 @@ class RJService : Service() {
     }
 
     override fun onDestroy() {
+        if (com.example.spotifyrj.BuildConfig.DEBUG) runCatching { unregisterReceiver(testReceiver) }
         scope.cancel()
         wakeLock?.takeIf { it.isHeld }?.release()
         RJ.onAir.value = false
@@ -118,6 +138,7 @@ class RJService : Service() {
         private const val CHANNEL_ID = "rj_on_air"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "com.example.spotifyrj.STOP"
+        private const val ACTION_TEST_DROPIN = "com.example.spotifyrj.TEST_DROPIN"
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, RJService::class.java))

@@ -115,6 +115,7 @@ class OnAir(
         status("Loading voice...")
         voice.load()
         val idents = async { voiceIdents() }
+        identsReady = idents
         val clock = FormatClock()
         var identsPlayed = 0
 
@@ -478,6 +479,27 @@ class OnAir(
         }
     }
 
+    /** The station idents, once voiced (used by the debug test below). */
+    private var identsReady: Deferred<List<Pair<String, GeneratedAudio>>>? = null
+
+    /**
+     * Debug test (sent over USB, see RJService): say a station ident right now, over whatever is playing,
+     * with the loudness-aware dip forced on. Lets us check the dip decision at a chosen spot in a song.
+     */
+    suspend fun testDropIn() {
+        val idents = identsReady?.takeIf { it.isCompleted }?.await().orEmpty()
+        val (line, audio) = idents.randomOrNull() ?: return log("TEST drop-in: idents not ready yet")
+        val choice = dipFor(settings.dropInLevel, forceDynamic = true)
+        log("TEST drop-in: ${choice.note}")
+        log("🎙️ RJ (test): $line")
+        val playing = if (choice.dip) voice.start(audio, dip = true, delayMs = DIP_MS) else voice.start(audio, dip = false)
+        try {
+            playing.awaitEnd()
+        } finally {
+            playing.stop()
+        }
+    }
+
     /** How much to dip the music under a drop-in, and the log line explaining it. */
     private class DipChoice(val dip: Boolean, val spotifyLevel: Float, val note: String)
 
@@ -486,11 +508,11 @@ class OnAir(
      * (the music would all but vanish under him). Measured over the last [MEASURE_MS], before he talks.
      * Android's own dip has one fixed depth, so in that mode "less" means none below the midpoint.
      */
-    private fun dipFor(fullLevel: Float): DipChoice {
+    private fun dipFor(fullLevel: Float, forceDynamic: Boolean = false): DipChoice {
         val db = RJ.meter.averageDb(MEASURE_MS)
             ?: return DipChoice(true, fullLevel, "music level: not measured (usual dip)")
         val level = "music level before the RJ: %.1f dB".format(Locale.US, db)
-        if (!settings.dynamicDip) return DipChoice(true, fullLevel, "$level (usual dip; loudness-aware dips are off)")
+        if (!settings.dynamicDip && !forceDynamic) return DipChoice(true, fullLevel, "$level (usual dip; loudness-aware dips are off)")
         val loudness = ((db - QUIET_DB) / (LOUD_DB - QUIET_DB)).coerceIn(0.0, 1.0).toFloat() // 0 quiet … 1 loud
         return when {
             loudness >= 1f -> DipChoice(true, fullLevel, "$level → loud: usual dip")

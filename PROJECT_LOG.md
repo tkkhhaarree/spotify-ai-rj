@@ -365,6 +365,7 @@ Secrets go in a local `.env` file that is **never committed**.
   - Verse vs chorus is only 3–4 dB (compressed masters plus Spotify's loudness normalisation). The big step is to the genuinely soft passages.
 - **Thresholds:** `LOUD_DB = −36` (at or above: the usual dip), `QUIET_DB = −42` (at or below: no dip), scaled in between (Android dip: on from about −39; Spotify-volume mode: smooth). So choruses and hooks keep the current dip, quiet verses still dip, and soft intros and fade-outs get none, which matches the user's rule. **Drop-ins only** for now; talk breaks and idents log the level but keep the usual dip, since song B starts under the RJ.
 - Model note: on Opus the phone's drop-ins ran ~9–10s and talk breaks ~11s for a short intro; earlier short lines were Haiku.
+- **Verified the dip decision at chosen spots** with a debug-only test hook (`adb shell am broadcast -a com.example.spotifyrj.TEST_DROPIN` makes the running show say a cached station ident immediately, with loudness-aware dips forced on). Driven from the PC: November Rain 0:10 soft piano intro measured **−44.2 dB → "quiet: no dip"** ✅; Smells Like Teen Spirit 1:18 chorus measured **−34.5 dB → "loud: usual dip"** ✅.
 
 ## 8. Learning notes (AI/ML voice)
 
