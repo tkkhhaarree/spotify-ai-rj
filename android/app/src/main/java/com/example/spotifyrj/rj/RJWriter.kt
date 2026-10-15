@@ -164,7 +164,7 @@ class RJWriter(private val model: () -> String) {
         const val SETTLE_IN_S = 2.5
 
         /** What the voice should read: no stray quote marks wrapped around (or left dangling on) the line. */
-        fun clean(line: String) = line.trim().trim('"', '“', '”').trim()
+        fun clean(line: String) = line.trim().trim('"', '“', '”', '{', '}', '[', ']').trim()
 
         /** Midnight to 5 a.m. is still "late night", not "morning" (otherwise: "before coffee" jokes at 12:30 a.m.). */
         fun partOfDay(hour: Int) = when {

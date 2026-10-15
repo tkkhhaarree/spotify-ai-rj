@@ -17,8 +17,9 @@ def _describe(track: dict) -> str:
 
 
 def _clean(line: str) -> str:
-    """What the voice should read: no stray quote marks wrapped around (or left dangling on) the line."""
-    return line.strip().strip('"“”').strip()
+    """What the voice should read: no stray quote marks, braces or brackets wrapped around (or left
+    dangling on) the line. (Sonnet once left a JSON "}" at the end of a drop-in line.)"""
+    return line.strip().strip('"“”{}[]').strip()
 
 
 def _part_of_day(hour: int) -> str:
