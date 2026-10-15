@@ -29,6 +29,7 @@ from dotenv import load_dotenv
 from phase2 import next_in_queue
 from rj.spotify_client import describe, get_spotify
 from rj.voice import RJVoice
+from rj import hosts
 from rj.writer import RJWriter
 
 load_dotenv()  # before reading the settings below
@@ -153,9 +154,10 @@ def on_air(sp, voice: RJVoice, prepared: dict, playback: dict, already_changed: 
 def main() -> None:
     sys.stdout.reconfigure(line_buffering=True)
     sp = get_spotify()
-    writer = RJWriter()
+    host = hosts.get(sys.argv[sys.argv.index("--host") + 1] if "--host" in sys.argv else None)
+    writer = RJWriter(host)
     print("Loading voice...")
-    voice = RJVoice()
+    voice = RJVoice(host.voice, host.voice_speed, host.voice_pitch)
     print(f"Voice: {voice.voice_spec} (speed {voice.speed}, pitch {voice.pitch})")
     print(f"Talk-over {TALK_OVER}s, duck to {DUCK:.0%}, next song {OVERLAP}s before the RJ ends "
           f"swelling from {SWELL_FROM:.0%} over {SWELL_SECONDS}s")

@@ -6,7 +6,8 @@ from datetime import datetime
 
 import anthropic
 
-from rj import prompts, station
+from rj import hosts, prompts, station
+from rj.hosts import Host
 
 
 def _describe(track: dict) -> str:
@@ -52,7 +53,9 @@ def fit_drop_in(plan: dict, speech_s: float) -> tuple[float, str]:
 
 
 class RJWriter:
-    def __init__(self) -> None:
+    def __init__(self, host: Host | None = None) -> None:
+        self.host = host or hosts.get()
+        self.persona = prompts.persona(self.host)
         self.client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from the environment / .env
         self.model = os.environ.get("RJ_MODEL", "claude-opus-5-5")
         self.history: list[str] = []  # what he said recently, so he doesn't repeat himself
@@ -75,8 +78,10 @@ class RJWriter:
         use_tagline = self.station_ids_given % station.TAGLINE_EVERY == 0
         self.station_ids_given += 1
         if not use_tagline:
-            return prompts.STATION_ID_PLAIN
-        tagline = station.TAGLINES[self.taglines_used % len(station.TAGLINES)]
+            s = self.host.station
+            return prompts.STATION_ID_PLAIN.format(station=s.name, frequency_spoken=s.frequency_spoken)
+        taglines = self.host.station.taglines
+        tagline = taglines[self.taglines_used % len(taglines)]
         self.taglines_used += 1
         return prompts.STATION_ID_TAGLINE.format(tagline=tagline)
 
@@ -95,7 +100,7 @@ class RJWriter:
         return self.client.beta.messages.create(
             model=self.model,
             max_tokens=max_tokens,
-            system=prompts.PERSONA,
+            system=self.persona,
             output_config=output_config,
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",

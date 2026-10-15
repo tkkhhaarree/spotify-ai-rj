@@ -11,6 +11,7 @@
 Usage:
     python phase4.py           # play your playlist normally; the RJ follows along
     python phase4.py --jump    # test mode: skip ahead to each moment, then on to the next song
+    python phase4.py --host pop  # Roxy on Neon 101.5 (default: --host rock, or RJ_HOST in .env)
 """
 
 import concurrent.futures
@@ -23,7 +24,7 @@ from dotenv import load_dotenv
 
 import phase3
 from phase2 import next_in_queue
-from rj import lyrics, station
+from rj import hosts, lyrics
 from rj.format_clock import FormatClock
 from rj.spotify_client import SpotifyLoginExpired, describe, get_spotify
 from rj.voice import RJVoice
@@ -148,12 +149,13 @@ def main() -> None:
     sys.stdout.reconfigure(line_buffering=True)
     load_dotenv()
     jump = "--jump" in sys.argv
+    host = hosts.get(sys.argv[sys.argv.index("--host") + 1] if "--host" in sys.argv else None)
     sp = get_spotify()
-    writer = RJWriter()
-    print("Loading voice...")
-    voice = RJVoice()
+    writer = RJWriter(host)
+    print(f"Loading voice for {host.rj_name} on {host.station.name} {host.station.frequency}...")
+    voice = RJVoice(host.voice, host.voice_speed, host.voice_pitch)
     idents = []
-    for text in station.IDENTS:
+    for text in host.station.idents:
         audio, sr = voice.synth(text)
         idents.append({"line": text, "audio": audio, "sr": sr})
     worker = concurrent.futures.ThreadPoolExecutor(max_workers=1)  # Claude + voice, one job at a time

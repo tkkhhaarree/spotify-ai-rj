@@ -1,17 +1,8 @@
-"""The fictional radio station the RJ hosts, and how often he brings it up.
+"""How often the RJ brings things up, shared by every host (developer-side, not user settings).
 
-Developer-side choices on purpose (not user settings). Mirrors android/.../rj/Station.kt.
+Each host's own identity (name, station, frequency, taglines, idents) is in rj/hosts.py.
+Mirrors the rates in android/.../rj/Station.kt.
 """
-
-NAME = "Midnight Amp"
-FREQUENCY = "98.8 FM"
-FREQUENCY_SPOKEN = "ninety-eight point eight"  # how the voice should say it
-FORMAT = "classic rock and rock 'n' roll from the 70s, 80s and 90s"
-TAGLINES = [
-    "Loud after dark.",
-    "The amps stay warm all night.",
-    "Rock 'n' roll, after hours.",
-]
 
 STATION_ID_EVERY = 3  # mention the station on about one link in this many
 TAGLINE_EVERY = 2  # of those station mentions, use a tagline on one in this many
@@ -25,14 +16,3 @@ FORMAT_MIX = {
     "talk_break": 3,  # RJ talks over the ending and the next song's intro, ending as its vocals start
     "drop_in": 3,  # RJ talks over a closing hook (falls back to a talk break if there's no good spot)
 }
-
-# Station idents, voiced once at startup and rotated. Each is a short "you're listening to"
-# style line plus the name, frequency and (usually) a tagline: about 4-6 seconds spoken.
-IDENTS = [
-    f"You're tuned in to {NAME}, {FREQUENCY_SPOKEN}. {TAGLINES[0]}",
-    f"You're listening to {NAME}, {FREQUENCY_SPOKEN} FM. {TAGLINES[1]}",
-    f"Stay right where you are. This is {NAME}, {FREQUENCY_SPOKEN}.",
-    f"{NAME}, {FREQUENCY_SPOKEN}. {TAGLINES[2]} Keep it right here.",
-    f"Still with us? Good. You're on {NAME}, {FREQUENCY_SPOKEN}. {TAGLINES[0]}",
-    f"This is {NAME}, {FREQUENCY_SPOKEN}, keeping the night loud, one song at a time.",
-]

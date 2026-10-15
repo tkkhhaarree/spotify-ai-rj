@@ -19,6 +19,7 @@ from dotenv import load_dotenv
 from make_test_playlist import PLAYLIST_NAME
 from rj import lyrics
 from rj.spotify_client import get_spotify
+from rj import hosts
 from rj.writer import RJWriter, fit_drop_in
 
 END_MARGIN_S = 12  # the RJ must have finished this long before the song ends
@@ -42,15 +43,17 @@ def main() -> None:
     sys.stdout.reconfigure(line_buffering=True)
     load_dotenv()
     start_at = int(sys.argv[sys.argv.index("--from") + 1]) if "--from" in sys.argv else 1
-    args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] != "--from"]
+    args = [a for i, a in enumerate(sys.argv[1:], 1)
+            if not a.startswith("--") and sys.argv[i - 1] not in ("--from", "--host")]
     with_voice = "--no-voice" not in sys.argv
     sp = get_spotify()
     tracks = playlist_tracks(sp, args[0] if args else PLAYLIST_NAME)
-    writer = RJWriter()
+    host = hosts.get(sys.argv[sys.argv.index("--host") + 1] if "--host" in sys.argv else None)
+    writer = RJWriter(host)
     voice = None
     if with_voice:
         from rj.voice import RJVoice
-        voice = RJVoice()
+        voice = RJVoice(host.voice, host.voice_speed, host.voice_pitch)
         os.makedirs("samples/dropins", exist_ok=True)
 
     summary = []

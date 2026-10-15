@@ -373,6 +373,16 @@ Secrets go in a local `.env` file that is **never committed**.
 - **Voice audition:** `voice_audition.py` now supports several hosts (`--set rock|pop|pop_high`). The pop set covers the 4 British and 6 American female Kokoro voices plus two blends at 1.1×; `pop_high` covers 10 of them at pitch +8% and +14% (1.12×), later adding Bella at +10% and +12%. (DJ Cara's own voice is British, slightly husky and lower; her bubbliness is mostly attitude.)
 - ✅ **Chosen voice: `af_bella`, pitch 1.08 (+8%), speed 1.12.**
 - Next: her name (not "Cara"), whether she gets her own station, her persona prompt (bubbly/flirty/funny with mild adult humour), a cheekier Michael, and how two hosts fit into the code (per-host persona, voice and station).
+- **Name and station (user):** **Roxy** on **Neon 101.5 FM** ("one-oh-one point five"). Taglines: "After-hours pop." / "The night's still young, babe." / "Pop for the after party." Six idents in her voice (e.g. "Stay right there, gorgeous. This is Neon, one-oh-one point five."). Hosts are picked per show (`--host rock|pop`, or `RJ_HOST`); automatic switching is maybe later.
+- **Multi-host code (PC):**
+  - **`rj/hosts.py`:** `Host` (rj_name, voice blend/speed/pitch, station) and `Station` (name, frequency, spoken frequency, format, taglines, idents). Rock = RJ Nova / Midnight Amp (voice from `.env`); pop = Roxy / Neon.
+  - `rj/station.py` keeps only the shared rates and the format mix.
+  - `rj/prompts.py`: `persona(host)` = `PERSONA_IDENTITY` + **`PERSONALITIES[host]`** + `SHARED_RULES`. Rock gained "a little cheeky now and then … radio-safe". Pop: bubbly, warm, flirty, best friend on a night out, "babe/gorgeous/darling now and then", pop-culture gossip, cheeky grown-up humour (innuendo, dating, exes, situationships, hangovers, 2 a.m. decisions), no swearing, nothing explicit.
+  - `RJWriter(host)`; `--host` on `phase2/3/4.py` and `plan_dropins.py`.
+  - New **`preview_persona.py --host pop|rock [--no-voice]`** writes and voices 6 links for a fixed song run (samples/persona/).
+- **First previews:**
+  - Roxy is flirty, playful and radio-safe ("whoever you were cuddled up with under there, you're going to have to let go of their hand now, babe"), with lines of 16.5–19.5s. **Issue: an endearment in all 6 lines**, despite "now and then".
+  - Michael is subtly cheeky ("If you're still up and still looking good, that's either confidence or bad lighting, and I won't ask which.").
 
 ## 8. Learning notes (AI/ML voice)
 

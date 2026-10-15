@@ -14,6 +14,7 @@ import time
 from dotenv import load_dotenv
 
 from rj.spotify_client import describe, get_spotify
+from rj import hosts
 from rj.writer import RJWriter
 
 POLL_SECONDS = 2
@@ -68,7 +69,7 @@ def main() -> None:
     sys.stdout.reconfigure(line_buffering=True)  # print each line immediately, even in Git Bash
     load_dotenv()
     sp = get_spotify()
-    writer = RJWriter()
+    writer = RJWriter(hosts.get(sys.argv[sys.argv.index("--host") + 1] if "--host" in sys.argv else None))
 
     if "--now" in sys.argv:
         playback = sp.current_playback()
