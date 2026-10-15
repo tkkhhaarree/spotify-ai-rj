@@ -700,10 +700,12 @@ class OnAir(
         private const val PRECISE_START_S = 2.0 // hand over to goOnAir this long early; it waits for the exact moment
         private const val FRESH_READING_MAX_MS = 1500L // a last-moment position check slower than this is ignored
 
-        // Loudness-aware dips (to be calibrated from the "music level before the RJ" log lines).
+        // Loudness-aware dips. Calibrated 2026-10-16 on the Redmi + Bluetooth (readings don't depend on the
+        // phone volume): full choruses -31 to -35 dB, quiet verses about -38, breakdowns -39/-40, soft piano
+        // intros and endings winding down about -43. Choruses/hooks keep the usual dip; soft passages get none.
         private const val MEASURE_MS = 2000L // average the music's level over this long before he talks
-        private const val LOUD_DB = -18.0 // at or above: the usual dip
-        private const val QUIET_DB = -30.0 // at or below: no dip
+        private const val LOUD_DB = -36.0 // at or above: the usual dip
+        private const val QUIET_DB = -42.0 // at or below: no dip
         private const val LATE_S = 2.0 // a talk break this late can't hit the post any more
 
         // Test mode (the PC's --jump)

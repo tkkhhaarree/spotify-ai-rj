@@ -356,6 +356,16 @@ Secrets go in a local `.env` file that is **never committed**.
 - **Plan for the dynamic dip (agreed, to build next session):** measure the real output loudness rather than ask Claude. **Phone:** Android `Visualizer` on the global output mix (session 0, `MEASUREMENT_MODE_PEAK_RMS`); needs the RECORD_AUDIO permission, though nothing is recorded. Spotify blocks playback capture, and the mic doesn't work with headphones/Bluetooth. Xiaomi or Bluetooth may restrict it, so first ship a **live loudness meter** on the main screen to check readings track the music, then wire it in (switchable, falling back to the fixed dip). **PC:** WASAPI loopback measurement in `phase4.py`. Measure the ~2s just **before** the RJ starts (so his voice isn't counted).
   - **User's rule for the mapping:** **loud passages → keep the current dip level** (it's fine as is). **Quieter passages → dip much less, or not at all**, depending on how quiet. So the dip scales from the current level at loud down to no dip at quiet; thresholds to be calibrated from the meter readings.
 
+### 2026-10-16: Loudness meter on the phone, calibrated
+- **`LevelMeter.kt`:** Android `Visualizer` on the global output mix (session 0), `MEASUREMENT_MODE_PEAK_RMS`, sampled every 100 ms, with an energy average over the last 2 s. Needs RECORD_AUDIO, which the user grants from an "Enable loudness meter" button on the main screen; nothing is recorded. The main screen shows a live meter (bar = 2 s average). There's a once-a-second calibration log (logcat tag `SpotifyRJLevel`, with song and position), and every RJ moment logs "music level before the RJ".
+- **It works with Bluetooth headphones (A2DP) on the Redmi**, and readings follow the music. The instant value jumps with beats; the 2 s average is what's used.
+- **Calibration run** (driven from the PC: Spotify seeks plus `adb shell input keyevent` for volume):
+  - **Readings don't depend on the phone volume** (−3 steps: −37.1 dB vs about −36 to −38 at normal), so the meter sees the mix before the Bluetooth volume is applied, and one set of thresholds works at any volume.
+  - Levels: full dance chorus **−31**, loud rock chorus (Teen Spirit) **−34**, pop hook **−35**, quiet verses (Teen Spirit, November Rain) **−37.5 to −38**, dance breakdown **−39/−40**, soft piano intro (November Rain 0:20) and a song winding down **−43 dB**.
+  - Verse vs chorus is only 3–4 dB (compressed masters plus Spotify's loudness normalisation). The big step is to the genuinely soft passages.
+- **Thresholds:** `LOUD_DB = −36` (at or above: the usual dip), `QUIET_DB = −42` (at or below: no dip), scaled in between (Android dip: on from about −39; Spotify-volume mode: smooth). So choruses and hooks keep the current dip, quiet verses still dip, and soft intros and fade-outs get none, which matches the user's rule. **Drop-ins only** for now; talk breaks and idents log the level but keep the usual dip, since song B starts under the RJ.
+- Model note: on Opus the phone's drop-ins ran ~9–10s and talk breaks ~11s for a short intro; earlier short lines were Haiku.
+
 ## 8. Learning notes (AI/ML voice)
 
 *Fill in as we go. Topics to cover:*

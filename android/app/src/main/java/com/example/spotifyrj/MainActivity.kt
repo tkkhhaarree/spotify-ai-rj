@@ -125,6 +125,9 @@ fun PlayerScreen(activity: ComponentActivity, auth: SpotifyAuth, api: SpotifyApi
         while (true) {
             try {
                 playback = api.playback()
+                RJ.meter.label = playback?.track?.let { t ->
+                    "%s  %d:%02d".format(t.name, playback!!.progressMs / 60000, (playback!!.progressMs / 1000) % 60)
+                } ?: ""
                 queue = api.queue().take(5)
                 error = null
             } catch (e: CancellationException) {
@@ -262,8 +265,9 @@ fun LoudnessMeter(activity: ComponentActivity) {
                 ),
                 style = MaterialTheme.typography.bodySmall,
             )
+            // The bar shows the 2-second average (what the RJ uses), not the jumpy instant reading.
             LinearProgressIndicator(
-                progress = { ((r.rmsDb + 60) / 60).coerceIn(0.0, 1.0).toFloat() }, // -60 dB … 0 dB
+                progress = { (((avg ?: r.rmsDb) + 60) / 60).coerceIn(0.0, 1.0).toFloat() }, // -60 dB … 0 dB
                 modifier = Modifier.fillMaxWidth(),
             )
         }
