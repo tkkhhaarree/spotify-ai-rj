@@ -31,10 +31,21 @@ class Host:
     voice: str  # Kokoro voice or blend, e.g. "am_michael" or "bf_emma:60,af_bella:40"
     voice_speed: float
     voice_pitch: float  # > 1 brighter, < 1 deeper
+    model: str  # Claude model that writes this host's lines
     station: Station
     # Pet names for the listener ("babe", "darling"...): allowed on one line in this many (0 = not
     # managed). Left to themselves, chatty hosts use one in every line.
     pet_name_every: int = 0
+
+
+def _env(host: str, name: str, default: str) -> str:
+    """A host's setting from .env, e.g. RJ_POP_VOICE_SPEED."""
+    return os.environ.get(f"RJ_{host.upper()}_{name}", default)
+
+
+def _model(host: str) -> str:
+    """RJ_<HOST>_MODEL if set, else RJ_MODEL, else Opus."""
+    return _env(host, "MODEL", os.environ.get("RJ_MODEL", "claude-opus-5-5"))
 
 
 def _idents(name: str, spoken: str, t: tuple[str, ...], lines: list[str]) -> tuple[str, ...]:
@@ -45,13 +56,15 @@ _ROCK_TAGLINES = ("Loud after dark.", "The amps stay warm all night.", "Rock 'n'
 _POP_TAGLINES = ("After-hours pop.", "The night's still young, babe.", "Pop for the after party.")
 
 HOSTS = {
+    # Voice, speed, pitch and model come from .env (RJ_ROCK_* / RJ_POP_*, RJ_MODEL); the values here are defaults.
     # Michael's voice: the late-night rock host.
     "rock": Host(
         key="rock",
         rj_name="RJ Nova",
-        voice=os.environ.get("RJ_VOICE", "am_michael"),
-        voice_speed=float(os.environ.get("RJ_VOICE_SPEED", "1.18")),
-        voice_pitch=float(os.environ.get("RJ_VOICE_PITCH", "1.0")),
+        voice=_env("rock", "VOICE", "am_michael"),
+        voice_speed=float(_env("rock", "VOICE_SPEED", "1.20")),
+        voice_pitch=float(_env("rock", "VOICE_PITCH", "1.0")),
+        model=_model("rock"),
         station=Station(
             name="Midnight Amp",
             frequency="98.8 FM",
@@ -73,9 +86,12 @@ HOSTS = {
     "pop": Host(
         key="pop",
         rj_name="Roxy",
-        voice="bf_isabella",  # British; carries over music better than af_bella (+8%), which was tried first
-        voice_speed=1.08,  # 1.12 felt a touch rushed for her
-        voice_pitch=1.04,
+        # Defaults: bf_isabella (British; carries over music better than af_bella +8%, tried first),
+        # 1.08x (1.12 felt rushed), +4% pitch.
+        voice=_env("pop", "VOICE", "bf_isabella"),
+        voice_speed=float(_env("pop", "VOICE_SPEED", "1.08")),
+        voice_pitch=float(_env("pop", "VOICE_PITCH", "1.04")),
+        model=_model("pop"),
         station=Station(
             name="Neon",
             frequency="101.5 FM",

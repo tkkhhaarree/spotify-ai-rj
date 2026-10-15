@@ -21,9 +21,9 @@ MODEL_DIR = "models"
 class RJVoice:
     def __init__(self, voice: str | None = None, speed: float | None = None, pitch: float | None = None):
         self.kokoro = Kokoro(f"{MODEL_DIR}/kokoro-v1.0.onnx", f"{MODEL_DIR}/voices-v1.0.bin")
-        self.voice_spec = voice or os.environ.get("RJ_VOICE", "am_michael")
-        self.speed = speed or float(os.environ.get("RJ_VOICE_SPEED", "1.18"))  # <1 = more relaxed delivery
-        self.pitch = pitch or float(os.environ.get("RJ_VOICE_PITCH", "1.0"))  # <1 = deeper
+        self.voice_spec = voice or os.environ.get("RJ_ROCK_VOICE", "am_michael")
+        self.speed = speed or float(os.environ.get("RJ_ROCK_VOICE_SPEED", "1.20"))  # <1 = more relaxed delivery
+        self.pitch = pitch or float(os.environ.get("RJ_ROCK_VOICE_PITCH", "1.0"))  # <1 = deeper
         self.gain = float(os.environ.get("RJ_VOICE_GAIN", "1.2"))  # 1.2 = 20% louder
         self.style = self._blend(self.voice_spec)
 

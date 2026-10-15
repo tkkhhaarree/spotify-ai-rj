@@ -386,6 +386,8 @@ Secrets go in a local `.env` file that is **never committed**.
 - **First live Roxy run (`phase4.py --jump --host pop`):** the shared show works for her. Talk breaks hit the post (Wake Me Up 7.9s, Feel It Still 10.9s), drop-ins found the pop hooks (We Found Love, Titanium, Love Me Again), and her idents played. Fun lines ("…I am titanium, darling, completely unbreakable. Unless someone leaves me on read. Then I'm basically wet tissue paper."). Issues: **pet names in all 8 lines**; one drop-in's Spotify volume dip failed with a transient 404 "No active device" (later ones were fine).
 - **Pet names managed in code:** `Host.pet_name_every` (pop: 2). The writer adds `PET_NAME_OK` ("you may … once this time") or `PET_NAME_NONE` per line, like station IDs, and the pop personality now defers to those instructions. Preview: pet names on lines 1, 3 and 5 only.
 - **Voice change (user):** Bella +8% didn't carry well over songs. **Roxy is now `bf_isabella` at +4% pitch, 1.12×** (also rendered Isabella +2% and +6% in samples/pop_high/ to compare).
+- **Roxy's voice speed:** 1.12 → **1.08** (felt rushed). Timing isn't affected: talk breaks and drop-ins are scheduled from each voiced line's real length.
+- **Per-host voice and model settings live in `.env` (user):** `RJ_HOST` (default host), `RJ_MODEL` (all hosts) with an optional `RJ_ROCK_MODEL` / `RJ_POP_MODEL` override, and `RJ_ROCK_VOICE[_SPEED|_PITCH]` / `RJ_POP_VOICE[_SPEED|_PITCH]`. These replace the old `RJ_VOICE*`. `hosts.py` reads them (its values are only defaults); `Host.model` feeds `RJWriter`. The Android build reads `RJ_ROCK_VOICE_SPEED` for Michael's default speed.
 
 ## 8. Learning notes (AI/ML voice)
 

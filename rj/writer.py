@@ -57,7 +57,7 @@ class RJWriter:
         self.host = host or hosts.get()
         self.persona = prompts.persona(self.host)
         self.client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from the environment / .env
-        self.model = os.environ.get("RJ_MODEL", "claude-opus-5-5")
+        self.model = self.host.model  # from .env: RJ_<HOST>_MODEL, else RJ_MODEL
         self.history: list[str] = []  # what he said recently, so he doesn't repeat himself
         self.lines_said = 0  # everything he's asked to say counts: switchovers and drop-ins
         self.station_ids_given = 0
