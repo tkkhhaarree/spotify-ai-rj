@@ -45,6 +45,14 @@ class RJSettings(context: Context) {
     /** With [DIP_SPOTIFY]: Spotify's volume under a drop-in, as a fraction of normal (PC: DROPIN_DUCK). */
     var dropInLevel: Float by FloatPref("drop_in_level", 0.8f)
 
+    /**
+     * Loudness-aware dips: measure the music just before the RJ talks; loud passages get the usual dip,
+     * quiet ones a smaller dip or none. Off until the thresholds are calibrated on this phone.
+     */
+    var dynamicDip: Boolean
+        get() = prefs.getBoolean("dynamic_dip", false)
+        set(value) = prefs.edit().putBoolean("dynamic_dip", value).apply()
+
     /** Which Claude model writes the links. */
     var model: String
         get() = prefs.getString("model", BuildConfig.RJ_MODEL) ?: BuildConfig.RJ_MODEL

@@ -454,23 +454,52 @@ class OnAir(
         }
         delay(maxOf(voiceAt - DIP_MS - SystemClock.elapsedRealtime(), 0))
 
+        // Measured just before he talks, so it's the music alone.
+        val choice = dipFor(settings.dropInLevel)
+        log(choice.note)
         val volume = playback.volumePercent
-            ?.takeIf { settings.dropInDip == RJSettings.DIP_SPOTIFY }
+            ?.takeIf { settings.dropInDip == RJSettings.DIP_SPOTIFY && choice.dip }
             ?.let { SpotifyVolume(it, playback.deviceId) }
         log("🎙️ RJ (over the song): ${plan.pick.line}")
         status("🎙️ ${plan.pick.line}")
         var playing: RJVoice.Playing? = null
         try {
-            playing = if (volume != null && volume.fade(settings.dropInLevel, DIP_MS, 3)) {
-                voice.start(plan.audio, dip = false) // Spotify's own volume is already down
-            } else {
-                voice.start(plan.audio, dip = true, delayMs = DIP_MS) // Android dips Spotify, then he talks
+            playing = when {
+                !choice.dip -> voice.start(plan.audio, dip = false) // quiet passage: leave the music alone
+                volume != null && volume.fade(choice.spotifyLevel, DIP_MS, 3) ->
+                    voice.start(plan.audio, dip = false) // Spotify's own volume is already down
+                else -> voice.start(plan.audio, dip = true, delayMs = DIP_MS) // Android dips Spotify, then he talks
             }
             playing.awaitEnd()
             volume?.fade(1f, RISE_MS, 6)
         } finally {
             playing?.stop()
             withContext(NonCancellable) { volume?.restore() }
+        }
+    }
+
+    /** How much to dip the music under a drop-in, and the log line explaining it. */
+    private class DipChoice(val dip: Boolean, val spotifyLevel: Float, val note: String)
+
+    /**
+     * Loudness-aware dip: loud passages get the usual dip ([fullLevel]); quiet ones get less, or none
+     * (the music would all but vanish under him). Measured over the last [MEASURE_MS], before he talks.
+     * Android's own dip has one fixed depth, so in that mode "less" means none below the midpoint.
+     */
+    private fun dipFor(fullLevel: Float): DipChoice {
+        val db = RJ.meter.averageDb(MEASURE_MS)
+            ?: return DipChoice(true, fullLevel, "music level: not measured (usual dip)")
+        val level = "music level before the RJ: %.1f dB".format(Locale.US, db)
+        if (!settings.dynamicDip) return DipChoice(true, fullLevel, "$level (usual dip; loudness-aware dips are off)")
+        val loudness = ((db - QUIET_DB) / (LOUD_DB - QUIET_DB)).coerceIn(0.0, 1.0).toFloat() // 0 quiet … 1 loud
+        return when {
+            loudness >= 1f -> DipChoice(true, fullLevel, "$level → loud: usual dip")
+            loudness <= 0f -> DipChoice(false, 1f, "$level → quiet: no dip")
+            else -> DipChoice(
+                dip = settings.dropInDip == RJSettings.DIP_SPOTIFY || loudness >= 0.5f,
+                spotifyLevel = 1f - loudness * (1f - fullLevel),
+                note = "$level → in between (%.0f%% of the way to loud)".format(Locale.US, loudness * 100),
+            )
         }
     }
 
@@ -540,6 +569,9 @@ class OnAir(
             }
             if (alreadyChanged) api.pause()
             status("🎙️ ${s.line}")
+            // Logged for calibration only: the next song starts under him and its intro may be loud,
+            // so talk breaks and idents keep the usual dip for now.
+            RJ.meter.averageDb(MEASURE_MS)?.let { this.log("music level before the RJ: %.1f dB (usual dip)".format(Locale.US, it)) }
             this.log("🎙️ RJ: ${s.line}")
             val playing = voice.start(s.audio) // Spotify ducks via audio focus
             log("RJ starts (%.1fs of speech); song A ends in %.1fs".format(Locale.US,
@@ -667,6 +699,11 @@ class OnAir(
         private const val IDENT_OVER_A_S = 3.5 // station ident: start this long before the song ends (songs often fade out)
         private const val PRECISE_START_S = 2.0 // hand over to goOnAir this long early; it waits for the exact moment
         private const val FRESH_READING_MAX_MS = 1500L // a last-moment position check slower than this is ignored
+
+        // Loudness-aware dips (to be calibrated from the "music level before the RJ" log lines).
+        private const val MEASURE_MS = 2000L // average the music's level over this long before he talks
+        private const val LOUD_DB = -18.0 // at or above: the usual dip
+        private const val QUIET_DB = -30.0 // at or below: no dip
         private const val LATE_S = 2.0 // a talk break this late can't hit the post any more
 
         // Test mode (the PC's --jump)

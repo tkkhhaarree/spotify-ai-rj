@@ -55,6 +55,10 @@ class RJService : Service() {
             .apply { acquire() }
 
         RJ.onAir.value = true
+        // Loudness meter for loudness-aware dips (only if the permission was granted on the main screen).
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            RJ.meter.start()
+        }
         scope.launch { RJ.status.collectLatest { updateNotification(it) } }
         show = scope.launch {
             val api = SpotifyApi(SpotifyAuth.get(this@RJService))

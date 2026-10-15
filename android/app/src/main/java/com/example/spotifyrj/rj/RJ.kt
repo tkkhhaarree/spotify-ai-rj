@@ -22,6 +22,9 @@ object RJ {
     fun writer(context: Context): RJWriter =
         writer ?: synchronized(this) { writer ?: RJWriter(settings(context)::model).also { writer = it } }
 
+    /** The phone's output loudness, for loudness-aware dips (see [LevelMeter]). */
+    val meter = LevelMeter()
+
     val onAir = MutableStateFlow(false)
     val status = MutableStateFlow("Off air")
 

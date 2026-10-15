@@ -1,6 +1,9 @@
 package com.example.spotifyrj
 
 import android.Manifest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -172,6 +175,7 @@ fun PlayerScreen(activity: ComponentActivity, auth: SpotifyAuth, api: SpotifyApi
     if (onAir && moment.isNotEmpty()) Text(moment, style = MaterialTheme.typography.bodySmall)
 
     NowPlaying(playback)
+    LoudnessMeter(activity)
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { safely { api.previous() } }) { Text("⏮") }
@@ -222,3 +226,46 @@ fun NowPlaying(playback: Playback?) {
 }
 
 private fun formatTime(ms: Long): String = "%d:%02d".format(ms / 60000, (ms / 1000) % 60)
+
+/**
+ * The phone's output loudness, live (see [com.example.spotifyrj.rj.LevelMeter]). It's here so we can check
+ * the readings follow the music (louder in a chorus, quieter in a soft verse) before trusting them for dips.
+ */
+@Composable
+fun LoudnessMeter(activity: ComponentActivity) {
+    var granted by remember {
+        mutableStateOf(activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> granted = ok }
+    LaunchedEffect(granted) { if (granted) RJ.meter.start() }
+    val reading by RJ.meter.latest.collectAsState()
+    val problem by RJ.meter.problem.collectAsState()
+
+    Text("Loudness meter", style = MaterialTheme.typography.titleSmall)
+    when {
+        !granted -> {
+            Text(
+                "Measures how loud the music is right now, so the RJ can dip quiet passages less. " +
+                    "Android asks for the microphone permission for this; nothing is recorded.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(onClick = { ask.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Enable loudness meter") }
+        }
+        problem != null -> Text(problem!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        reading == null -> Text("Starting...", style = MaterialTheme.typography.bodySmall)
+        else -> {
+            val r = reading!!
+            val avg = RJ.meter.averageDb(2000)
+            Text(
+                "Now %.1f dB (peak %.1f dB) · last 2 s: %s".format(
+                    java.util.Locale.US, r.rmsDb, r.peakDb, avg?.let { "%.1f dB".format(java.util.Locale.US, it) } ?: "-",
+                ),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            LinearProgressIndicator(
+                progress = { ((r.rmsDb + 60) / 60).coerceIn(0.0, 1.0).toFloat() }, // -60 dB … 0 dB
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}

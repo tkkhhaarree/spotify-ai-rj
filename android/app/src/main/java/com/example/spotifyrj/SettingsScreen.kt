@@ -12,6 +12,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -170,6 +171,17 @@ private fun DropInDip(settings: RJSettings) {
                     "quieter too, Spotify is changing the phone's media volume: switch back to Android's dip.",
             ) { settings.dropInLevel = it / 100 }
         }
+        var dynamic by remember { mutableStateOf(settings.dynamicDip) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Switch(checked = dynamic, onCheckedChange = { dynamic = it; settings.dynamicDip = it })
+            Text("Loudness-aware dips", style = MaterialTheme.typography.bodyLarge)
+        }
+        Text(
+            "Measures the music just before the RJ talks: loud passages get the usual dip, quiet ones less or " +
+                "none. Needs the loudness meter (main screen). Off by default until it's calibrated; the on-air " +
+                "log shows each measured level either way.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 
