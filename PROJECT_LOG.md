@@ -368,6 +368,12 @@ Secrets go in a local `.env` file that is **never committed**.
 - **Verified the dip decision at chosen spots** with a debug-only test hook (`adb shell am broadcast -a com.example.spotifyrj.TEST_DROPIN` makes the running show say a cached station ident immediately, with loudness-aware dips forced on). Driven from the PC: November Rain 0:10 soft piano intro measured **−44.2 dB → "quiet: no dip"** ✅; Smells Like Teen Spirit 1:18 chorus measured **−34.5 dB → "loud: usual dip"** ✅.
 - **Cleanup (user):** removed the diagnostics from the main screen: the live loudness meter display, the once-a-second calibration log, and the **Test mode** switch. The jump logic stays in `OnAir.kt` (flag `RJ.jumpMode`, now always off), and the debug-only test-drop-in broadcast stays. The meter still runs in the background for loudness-aware dips. Its **microphone permission is now asked for in Settings → Drop-ins** when "Loudness-aware dips" is switched on (the meter starts once granted; the service also starts it at show start). The **on-air log is hidden by default** behind a "Show on-air log" switch (with Clear).
 
+### 2026-10-16: A second RJ, a late-night pop host (voice chosen)
+- **Brief (user):** a female host for **late-night pop hits**, *inspired by* DJ Cara from GTA V's Non-Stop-Pop FM: charming, bubbly, funny and flirty, with **mild, radio-safe adult humour**. Michael (RJ Nova) gets a slightly cheeky side too. It's an original character: no copying the real voice actor's voice and no using her name. Persona testing happens on the PC first.
+- **Voice audition:** `voice_audition.py` now supports several hosts (`--set rock|pop|pop_high`). The pop set covers the 4 British and 6 American female Kokoro voices plus two blends at 1.1×; `pop_high` covers 10 of them at pitch +8% and +14% (1.12×), later adding Bella at +10% and +12%. (DJ Cara's own voice is British, slightly husky and lower; her bubbliness is mostly attitude.)
+- ✅ **Chosen voice: `af_bella`, pitch 1.08 (+8%), speed 1.12.**
+- Next: her name (not "Cara"), whether she gets her own station, her persona prompt (bubbly/flirty/funny with mild adult humour), a cheekier Michael, and how two hosts fit into the code (per-host persona, voice and station).
+
 ## 8. Learning notes (AI/ML voice)
 
 *Fill in as we go. Topics to cover:*
