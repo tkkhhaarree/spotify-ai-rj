@@ -8,10 +8,12 @@ import com.example.spotifyrj.BuildConfig
  * Everything the user can tune on the Settings screen, saved on the phone.
  * Defaults come from the project's .env at build time. Values are read fresh each time
  * they're used, so changes apply to the very next link without restarting the show.
+ *
+ * The Settings screen edits a separate draft copy ([draft]); [copyFrom] saves it when the user taps Save.
  */
-class RJSettings(context: Context) {
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("rj_settings", Context.MODE_PRIVATE)
+class RJSettings(context: Context, file: String = "rj_settings") {
+    private val appContext = context.applicationContext
+    private val prefs: SharedPreferences = appContext.getSharedPreferences(file, Context.MODE_PRIVATE)
 
     /** Extra loudness for the RJ, in dB, applied with Android's LoudnessEnhancer (compress + boost). */
     var voiceBoostDb: Float by FloatPref("voice_boost_db", 8f)
@@ -59,6 +61,24 @@ class RJSettings(context: Context) {
         set(value) = prefs.edit().putString("model", value).apply()
 
     fun resetToDefaults() = prefs.edit().clear().apply()
+
+    /** A scratch copy of the current settings, for the Settings screen to edit without touching these. */
+    fun draft(): RJSettings = RJSettings(appContext, "rj_settings_draft").also { it.copyFrom(this) }
+
+    /** Replace every setting with [other]'s (values [other] doesn't set go back to their defaults). */
+    fun copyFrom(other: RJSettings) {
+        val edit = prefs.edit().clear()
+        other.prefs.all.forEach { (key, value) ->
+            when (value) {
+                is Float -> edit.putFloat(key, value)
+                is Boolean -> edit.putBoolean(key, value)
+                is String -> edit.putString(key, value)
+                is Int -> edit.putInt(key, value)
+                is Long -> edit.putLong(key, value)
+            }
+        }
+        edit.apply()
+    }
 
     private inner class FloatPref(private val key: String, private val default: Float) {
         operator fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): Float = prefs.getFloat(key, default)

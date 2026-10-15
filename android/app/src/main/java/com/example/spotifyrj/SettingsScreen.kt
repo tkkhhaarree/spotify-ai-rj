@@ -37,7 +37,10 @@ import com.example.spotifyrj.rj.Station
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** All the RJ's tunable settings. Changes are saved immediately and apply to the next moment. */
+/**
+ * All the RJ's tunable settings. [settings] is a draft copy: nothing here reaches the show until the
+ * user taps Save (MainActivity); going back discards the changes.
+ */
 @Composable
 fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
     val scope = rememberCoroutineScope()
@@ -59,7 +62,7 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
             SliderSetting(
                 label = "Voice speed", unit = "×", initial = settings.voiceSpeed,
                 range = 0.8f..1.6f, step = 0.02f, decimals = 2,
-                help = "Applies to newly voiced links.",
+                help = "Applies to newly voiced links. Test voice uses these settings before you save.",
             ) { settings.voiceSpeed = it }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -74,9 +77,9 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
                     scope.launch {
                         try {
                             testStatus = "Voicing a test line (waits if the show is busy)..."
-                            val audio = voice.synth(TEST_LINE)
+                            val audio = voice.synth(TEST_LINE, speed = settings.voiceSpeed)
                             testStatus = "Playing..."
-                            voice.play(audio)
+                            voice.play(audio, boostDb = settings.voiceBoostDb)
                             testStatus = ""
                         } catch (e: Exception) {
                             testStatus = "Test failed: ${e.message}"
@@ -145,7 +148,8 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
         }) { Text("Reset to defaults") }
         Text(
             "With Android's dip, Android sets how deep the music dips and how fast it fades; " +
-                "these settings control when each part happens.",
+                "these settings control when each part happens. Nothing changes until you tap Save; " +
+                "going back discards your changes.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -185,7 +189,6 @@ private fun DropInDip(settings: RJSettings) {
         val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             dynamic = granted
             settings.dynamicDip = granted
-            if (granted) RJ.meter.start()
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Switch(checked = dynamic, onCheckedChange = { on ->
@@ -194,7 +197,6 @@ private fun DropInDip(settings: RJSettings) {
                 } else {
                     dynamic = on
                     settings.dynamicDip = on
-                    if (on) RJ.meter.start()
                 }
             })
             Text("Loudness-aware dips", style = MaterialTheme.typography.bodyLarge)

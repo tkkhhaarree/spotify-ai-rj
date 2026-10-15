@@ -61,10 +61,10 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
     }
 
     /** Renders the whole line to audio before it's played, so playback never stalls. */
-    suspend fun synth(text: String): GeneratedAudio = lock.withLock {
+    suspend fun synth(text: String, speed: Float = settings.voiceSpeed): GeneratedAudio = lock.withLock {
         loadLocked()
         withContext(Dispatchers.Default) {
-            val audio = tts!!.generate(text, sid = SPEAKER_MICHAEL, speed = settings.voiceSpeed)
+            val audio = tts!!.generate(text, sid = SPEAKER_MICHAEL, speed = speed)
             GeneratedAudio(normalize(audio.samples), audio.sampleRate)
         }
     }
@@ -114,9 +114,9 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
         return FloatArray(samples.size) { samples[it] * gain }
     }
 
-    /** Plays the audio and waits until it finishes (used by the test button). */
-    suspend fun play(audio: GeneratedAudio) {
-        val playing = start(audio)
+    /** Plays the audio and waits until it finishes (used by the test button, with the unsaved boost). */
+    suspend fun play(audio: GeneratedAudio, boostDb: Float = settings.voiceBoostDb) {
+        val playing = Playing(audio, dip = true, delayMs = 0, boostDb = boostDb)
         try {
             playing.awaitEnd()
         } finally {
@@ -129,7 +129,8 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
      * [dip]: hold audio focus so Android dips Spotify (off when we lower Spotify's own volume instead).
      * [delayMs]: start the voice this long after the dip begins, so the music is already down.
      */
-    fun start(audio: GeneratedAudio, dip: Boolean = true, delayMs: Long = 0): Playing = Playing(audio, dip, delayMs)
+    fun start(audio: GeneratedAudio, dip: Boolean = true, delayMs: Long = 0): Playing =
+        Playing(audio, dip, delayMs, settings.voiceBoostDb)
 
     /**
      * One RJ clip playing. While it plays we hold "transient, may duck" audio focus, so Android
@@ -137,7 +138,7 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
      * immediately ask for it again, keeping Spotify ducked under the RJ's last words. Stopping
      * releases focus, and Android brings Spotify back up smoothly: the "swell".
      */
-    inner class Playing(audio: GeneratedAudio, private val dip: Boolean, delayMs: Long) {
+    inner class Playing(audio: GeneratedAudio, private val dip: Boolean, delayMs: Long, boostDb: Float) {
         private val audioManager = context.getSystemService(AudioManager::class.java)
         private val mainHandler = Handler(Looper.getMainLooper())
         private val attributes = AudioAttributes.Builder()
@@ -179,7 +180,7 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
             // gets louder without clipping. (Some devices may not support it; then we play as-is.)
             enhancer = runCatching {
                 LoudnessEnhancer(track.audioSessionId).apply {
-                    setTargetGain((settings.voiceBoostDb * 100).toInt()) // millibels
+                    setTargetGain((boostDb * 100).toInt()) // millibels
                     enabled = true
                 }
             }.getOrNull()

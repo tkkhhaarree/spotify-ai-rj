@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.spotifyrj.rj.RJ
+import com.example.spotifyrj.rj.RJSettings
 import com.example.spotifyrj.rj.RJService
 import com.example.spotifyrj.rj.RJVoice
 import com.example.spotifyrj.spotify.Playback
@@ -65,8 +66,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             SpotifyRJTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
-                    var showSettings by remember { mutableStateOf(false) }
-                    BackHandler(enabled = showSettings) { showSettings = false }
+                    // Settings are edited as a draft; Save applies it, Back throws it away.
+                    var draft by remember { mutableStateOf<RJSettings?>(null) }
+                    val showSettings = draft != null
+                    BackHandler(enabled = showSettings) { draft = null }
                     Column(
                         Modifier.padding(padding).padding(20.dp).fillMaxSize().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -75,12 +78,22 @@ class MainActivity : ComponentActivity() {
                             Text("Spotify RJ", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
                             val authState by auth.state.collectAsState()
                             if (authState.loggedIn) {
-                                TextButton(onClick = { showSettings = !showSettings }) {
-                                    Text(if (showSettings) "Done" else "Settings")
+                                TextButton(onClick = {
+                                    val edited = draft
+                                    if (edited == null) {
+                                        draft = settings.draft()
+                                    } else {
+                                        settings.copyFrom(edited)
+                                        if (settings.dynamicDip) RJ.meter.start()
+                                        draft = null
+                                    }
+                                }) {
+                                    Text(if (showSettings) "Save" else "Settings")
                                 }
                             }
                         }
-                        if (showSettings) SettingsScreen(settings, voice)
+                        val editing = draft
+                        if (editing != null) SettingsScreen(editing, voice)
                         else PlayerScreen(this@MainActivity, auth, api, voice)
                     }
                 }
