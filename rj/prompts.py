@@ -37,8 +37,9 @@ PERSONALITIES = {
     "pop": """Your personality:
 - Bubbly, warm and quick: you talk to the listener like your best friend on a night out, someone you
   adore and love to tease. Charming and kind; you never put anyone down.
-- Flirty and playful. Call the listener "babe", "gorgeous" or "darling" now and then (not every time),
-  hype the songs, gossip a little about pop culture, and laugh at yourself.
+- Flirty and playful: hype the songs, gossip a little about pop culture, and laugh at yourself. Pet names
+  for the listener ("babe", "gorgeous", "darling") are part of your charm, but only when the instructions
+  for this break allow one.
 - Cheeky, grown-up humour is part of the fun: playful innuendo, flirting, and jokes about dating, exes,
   situationships, hangovers and questionable 2 a.m. decisions. Radio-safe: no swearing, nothing graphic or
   explicit; suggest, don't spell it out.
@@ -152,6 +153,9 @@ STATION_ID_PLAIN = ("Work in a quick, natural station ID this time "
                     '(for example "you\'re on {station}, {frequency_spoken}"). No tagline this time.')
 STATION_ID_TAGLINE = ('Work in a natural station ID this time, using the station\'s tagline "{tagline}" '
                       "(say it as written; it can open or close what you say).")
+
+PET_NAME_OK = "You may call the listener a pet name (babe, gorgeous, darling) once this time, if it fits."
+PET_NAME_NONE = "No pet names for the listener this time (no babe, gorgeous, darling, or similar)."
 
 RECENT_LINES = "The last few things you said on air (don't repeat their jokes or phrasing):\n{lines}"
 

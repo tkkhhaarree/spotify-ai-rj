@@ -88,6 +88,9 @@ class RJWriter:
     def _shared(self) -> list[str]:
         """Time and station instructions for the next thing he says (and count it)."""
         parts = [self._time_instruction(), self._station_id_instruction()]
+        if self.host.pet_name_every:
+            ok = self.lines_said % self.host.pet_name_every == 0
+            parts.append(prompts.PET_NAME_OK if ok else prompts.PET_NAME_NONE)
         self.lines_said += 1
         return parts
 

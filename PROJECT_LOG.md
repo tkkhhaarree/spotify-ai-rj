@@ -383,6 +383,9 @@ Secrets go in a local `.env` file that is **never committed**.
 - **First previews:**
   - Roxy is flirty, playful and radio-safe ("whoever you were cuddled up with under there, you're going to have to let go of their hand now, babe"), with lines of 16.5–19.5s. **Issue: an endearment in all 6 lines**, despite "now and then".
   - Michael is subtly cheeky ("If you're still up and still looking good, that's either confidence or bad lighting, and I won't ask which.").
+- **First live Roxy run (`phase4.py --jump --host pop`):** the shared show works for her. Talk breaks hit the post (Wake Me Up 7.9s, Feel It Still 10.9s), drop-ins found the pop hooks (We Found Love, Titanium, Love Me Again), and her idents played. Fun lines ("…I am titanium, darling, completely unbreakable. Unless someone leaves me on read. Then I'm basically wet tissue paper."). Issues: **pet names in all 8 lines**; one drop-in's Spotify volume dip failed with a transient 404 "No active device" (later ones were fine).
+- **Pet names managed in code:** `Host.pet_name_every` (pop: 2). The writer adds `PET_NAME_OK` ("you may … once this time") or `PET_NAME_NONE` per line, like station IDs, and the pop personality now defers to those instructions. Preview: pet names on lines 1, 3 and 5 only.
+- **Voice change (user):** Bella +8% didn't carry well over songs. **Roxy is now `bf_isabella` at +4% pitch, 1.12×** (also rendered Isabella +2% and +6% in samples/pop_high/ to compare).
 
 ## 8. Learning notes (AI/ML voice)
 

@@ -32,6 +32,9 @@ class Host:
     voice_speed: float
     voice_pitch: float  # > 1 brighter, < 1 deeper
     station: Station
+    # Pet names for the listener ("babe", "darling"...): allowed on one line in this many (0 = not
+    # managed). Left to themselves, chatty hosts use one in every line.
+    pet_name_every: int = 0
 
 
 def _idents(name: str, spoken: str, t: tuple[str, ...], lines: list[str]) -> tuple[str, ...]:
@@ -70,9 +73,9 @@ HOSTS = {
     "pop": Host(
         key="pop",
         rj_name="Roxy",
-        voice="af_bella",
+        voice="bf_isabella",  # British; carries over music better than af_bella (+8%), which was tried first
         voice_speed=1.12,
-        voice_pitch=1.08,
+        voice_pitch=1.04,
         station=Station(
             name="Neon",
             frequency="101.5 FM",
@@ -88,6 +91,7 @@ HOSTS = {
                 "This is {name}, {freq}, keeping your night sparkly, one song at a time.",
             ]),
         ),
+        pet_name_every=2,
     ),
 }
 
