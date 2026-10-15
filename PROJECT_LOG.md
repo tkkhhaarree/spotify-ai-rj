@@ -388,6 +388,7 @@ Secrets go in a local `.env` file that is **never committed**.
 - **Voice change (user):** Bella +8% didn't carry well over songs. **Roxy is now `bf_isabella` at +4% pitch, 1.12×** (also rendered Isabella +2% and +6% in samples/pop_high/ to compare).
 - **Roxy's voice speed:** 1.12 → **1.08** (felt rushed). Timing isn't affected: talk breaks and drop-ins are scheduled from each voiced line's real length.
 - **Per-host voice and model settings live in `.env` (user):** `RJ_HOST` (default host), `RJ_MODEL` (all hosts) with an optional `RJ_ROCK_MODEL` / `RJ_POP_MODEL` override, and `RJ_ROCK_VOICE[_SPEED|_PITCH]` / `RJ_POP_VOICE[_SPEED|_PITCH]`. These replace the old `RJ_VOICE*`. `hosts.py` reads them (its values are only defaults); `Host.model` feeds `RJWriter`. The Android build reads `RJ_ROCK_VOICE_SPEED` for Michael's default speed.
+- **Rock host renamed: "RJ Nova" → "RJ Mike" (user).** "Michael" was always the Kokoro voice name (`am_michael`); the character name had never actually been said on air. His sixth ident now names him like Roxy's: "It's Mike, and you're on Midnight Amp, ninety-eight point eight, keeping the night loud, one song at a time." Changed on the PC (`hosts.py`) and Android (`Prompts.kt`, `Station.kt`, notification title, Test voice line). The phone re-voices the changed ident once (its cache is keyed by text).
 
 ## 8. Learning notes (AI/ML voice)
 

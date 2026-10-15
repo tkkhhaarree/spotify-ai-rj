@@ -60,7 +60,7 @@ HOSTS = {
     # Michael's voice: the late-night rock host.
     "rock": Host(
         key="rock",
-        rj_name="RJ Nova",
+        rj_name="RJ Mike",
         voice=_env("rock", "VOICE", "am_michael"),
         voice_speed=float(_env("rock", "VOICE_SPEED", "1.20")),
         voice_pitch=float(_env("rock", "VOICE_PITCH", "1.0")),
@@ -77,7 +77,7 @@ HOSTS = {
                 "Stay right where you are. This is {name}, {freq}.",
                 "{name}, {freq}. {t2} Keep it right here.",
                 "Still with us? Good. You're on {name}, {freq}. {t0}",
-                "This is {name}, {freq}, keeping the night loud, one song at a time.",
+                "It's Mike, and you're on {name}, {freq}, keeping the night loud, one song at a time.",
             ]),
         ),
     ),

@@ -46,6 +46,6 @@ object Station {
         "Stay right where you are. This is $NAME, $FREQUENCY_SPOKEN.",
         "$NAME, $FREQUENCY_SPOKEN. ${TAGLINES[2]} Keep it right here.",
         "Still with us? Good. You're on $NAME, $FREQUENCY_SPOKEN. ${TAGLINES[0]}",
-        "This is $NAME, $FREQUENCY_SPOKEN, keeping the night loud, one song at a time.",
+        "It's Mike, and you're on $NAME, $FREQUENCY_SPOKEN, keeping the night loud, one song at a time.",
     )
 }

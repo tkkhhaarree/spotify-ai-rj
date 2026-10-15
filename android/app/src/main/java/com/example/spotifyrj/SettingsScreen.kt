@@ -257,4 +257,4 @@ private fun ModelPicker(settings: RJSettings) {
 }
 
 private const val TEST_LINE =
-    "This is RJ Nova, checking the levels. If you can hear me clearly over the music, we're in business."
+    "This is RJ Mike, checking the levels. If you can hear me clearly over the music, we're in business."

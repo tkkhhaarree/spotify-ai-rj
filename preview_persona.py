@@ -3,7 +3,7 @@ voice them, and save them. No Spotify needed.
 
 Usage:
     python preview_persona.py --host pop            # Roxy -> samples/persona/pop_*.wav
-    python preview_persona.py --host rock           # RJ Nova (Michael)
+    python preview_persona.py --host rock           # RJ Mike (Michael's voice)
     python preview_persona.py --host pop --no-voice # text only (faster)
 """
 
