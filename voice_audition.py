@@ -4,6 +4,7 @@ Usage:
     python voice_audition.py                  # Michael's candidates (rock host) -> samples/*.wav
     python voice_audition.py --set pop        # the pop host's candidates -> samples/pop/*.wav
     python voice_audition.py --set pop --play # also plays each one
+    python voice_audition.py --set pop_high   # brighter, higher-pitched pop takes -> samples/pop_high/*.wav
 """
 
 import os
@@ -53,6 +54,19 @@ SETS = {
         },
     ),
 }
+
+# Brighter, higher-pitched takes on the pop candidates (pitch > 1 raises it): +8% and +14%.
+_POP_LINE, _ = SETS["pop"]
+SETS["pop_high"] = (_POP_LINE, {
+    f"{name}_p{round((pitch - 1) * 100):02d}": (blend, 1.12, pitch)
+    for name, blend in [
+        ("01_bf_emma", "bf_emma"), ("02_bf_isabella", "bf_isabella"), ("03_bf_alice", "bf_alice"),
+        ("04_bf_lily", "bf_lily"), ("05_af_heart", "af_heart"), ("06_af_bella", "af_bella"),
+        ("08_af_sky", "af_sky"), ("10_af_nova", "af_nova"),
+        ("11_emma_bella", "bf_emma:60,af_bella:40"), ("12_isabella_heart", "bf_isabella:50,af_heart:50"),
+    ]
+    for pitch in (1.08, 1.14)
+})
 
 
 def main() -> None:
