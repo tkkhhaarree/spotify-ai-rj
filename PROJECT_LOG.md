@@ -432,6 +432,12 @@ Secrets go in a local `.env` file that is **never committed**.
     - The first preview had "please" in 6 of 6 lines; after making orders occasional, 1 of 6.
     - Then "honestly" showed up in 4 of 6; after adding a no-verbal-tics rule, 1 of 6.
     - Sample: "Roxy, your slightly overcaffeinated host, will be over here pretending she can do that bassline with her hips."
+- **Mike's persona, deepened (user):**
+  - **Source:** the user shared Kenny Loggins' GTA V Los Santos Rock Radio lines as the target feel. We borrowed the techniques in our own words, with no lines copied and no real person named or imitated.
+  - **New traits:** a mellow, soulful late-night rock veteran and self-appointed sage who talks to the listener intimately. His signature is sincere-sounding life wisdom that swerves into a dry, cynical punchline (love, fame, money, marriage, the music business), delivered straight. He's romantic about the open road and the golden age of rock (convertibles, wind in your hair, big solos, sailing into the sunset) and mildly suspicious of phones, streaming and plastic modern life. Now and then his advice escalates step by step into something absurd. Kept: observational humour and the radio-safe cheekiness (no swearing; the source's darker or explicit bits left out).
+  - **Rock drop-in topics:** era riff, mellow wisdom with a dry punchline, the tease, the open road and the night, a gentle grumble about modern life, and "whatever feels natural".
+  - **Tuning by preview:** the release year turned up in 5 of 6 links, so a rule now says mention it only when it adds something (0 of 6 after).
+  - **Samples:** "indecision is just freedom wearing a heavy coat, which sounds wise until you realize it's also how I ended up with three gym memberships"; "the best relationship advice ever given came from a man who never once followed it, and he was me".
 
 ## 8. Learning notes (AI/ML voice)
 
