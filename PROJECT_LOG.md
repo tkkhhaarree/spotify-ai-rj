@@ -449,6 +449,20 @@ Secrets go in a local `.env` file that is **never committed**.
   - **Fix:** LOUD_DB -36 → **-42** and QUIET_DB -42 → **-50**. In Android mode, anything above near-silence now gets the dip. Only fade-outs and soft intros (≤ -50 dB) go undipped. Spotify-volume mode still scales proportionally in between.
 - **First live jingle (neon_bounce):** it started 1.4s before the song's end, song A paused at its end, song B came in 0.7s before the jingle finished (Spotify took 1.4s to respond), and the dip was released at the end. First drop-in after the tag fix came through clean.
 - **Small known issue:** time checks in talk breaks can be ~3 min stale ("8:24" said at 8:27), because phone talk breaks are written ~2 min ahead.
+- **Lighter voice model (user: the phone gets laggy with a third app open):**
+  - **PC experiment (`tts_lightweight.py`):** the same lines in fp32 / fp16 / int8 Kokoro, 2 threads like the phone, each in a fresh process.
+
+    | Model | File | Speed | Peak RAM (2 voices loaded) | Tone shift vs fp32 | Added hiss |
+    |---|---|---|---|---|---|
+    | fp32 | 310 MB | 1.2× | 1,070 MB | (reference) | (reference) |
+    | fp16 | 169 MB | 1.2× | 885 MB | 0.6–1.2 dB | none |
+    | int8 | 88 MB | 1.0× | 807 MB | 1.2–1.4 dB | none |
+
+    - **Measurement fix:** a frame-by-frame spectral comparison was meaningless, because each model's pacing differs by ±2% and the frames drift apart. Replaced it with timing-independent measures: the average spectrum ("tone") and energy above 8 kHz ("hiss").
+    - **Result:** int8 is slightly *slower* on the PC's x86 CPU (common), but ARM phones usually run int8 well. The user listened and found int8 "almost as good as fp32".
+  - **Phone:** sherpa-onnx's `kokoro-int8-multi-lang-v1_0` (`model.int8.onnx`, 114 MB). Its `voices.bin` and `tokens.txt` are byte-identical to the current model's, so speaker numbers are unchanged. Pushed next to `model.onnx` (nothing replaced).
+    - **New setting:** "Lighter voice model" (on by default). RJVoice loads `model.int8.onnx` when the setting is on and the file exists, and reloads if the setting changes (freeing the old model first).
+    - **Logging:** every clip now logs "voiced Xs in Ys (Z× real time, model)", to measure the speedup against fp32's ~2.2×.
 
 ## 8. Learning notes (AI/ML voice)
 

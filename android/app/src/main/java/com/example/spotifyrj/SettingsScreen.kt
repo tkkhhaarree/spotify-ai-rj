@@ -82,6 +82,19 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
                 range = 0.8f..1.6f, step = 0.02f, decimals = 2,
                 help = "Applies to newly voiced links. Test voice uses these settings before you save.",
             ) { settings.voiceSpeed = it }
+            var light by remember { mutableStateOf(settings.lightVoiceModel) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Switch(checked = light, onCheckedChange = {
+                    light = it
+                    settings.lightVoiceModel = it
+                })
+                Text("Lighter voice model", style = MaterialTheme.typography.bodyLarge)
+            }
+            Text(
+                "Uses the 8-bit voice model (114 MB in place of 310 MB): less memory, so other apps run smoother, " +
+                    "and it sounds almost the same. Takes effect the next time the RJ starts.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(

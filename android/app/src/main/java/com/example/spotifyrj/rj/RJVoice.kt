@@ -33,19 +33,28 @@ import java.io.File
 class RJVoice(private val context: Context, private val settings: RJSettings) {
     private val dir = File(context.getExternalFilesDir(null), "kokoro")
     private var tts: OfflineTts? = null
+    private var loadedModel: String? = null // which model file [tts] was loaded from
     private val lock = Mutex() // one load/generation at a time; the native model isn't shared safely
 
     val isInstalled: Boolean get() = File(dir, "model.onnx").exists()
     val isLoaded: Boolean get() = tts != null
 
-    /** Loads the model into memory (takes a few seconds; done once). */
+    /** The model file to use: the lighter int8 one if chosen in Settings and on the phone, else the full one. */
+    private fun wantedModel(): String =
+        if (settings.lightVoiceModel && File(dir, LIGHT_MODEL).exists()) LIGHT_MODEL else FULL_MODEL
+
+    /** Loads the model into memory (takes a few seconds; done once, again if Settings switch models). */
     suspend fun load() = lock.withLock { loadLocked() }
 
     private suspend fun loadLocked() = withContext(Dispatchers.Default) {
-        if (tts != null) return@withContext
+        val model = wantedModel()
+        if (tts != null && loadedModel == model) return@withContext
         check(isInstalled) { "Voice model not found in $dir" }
+        tts?.release() // switching models: free the old one first (they're big)
+        tts = null
+        val t0 = SystemClock.elapsedRealtime()
         val kokoro = OfflineTtsKokoroModelConfig(
-            model = "$dir/model.onnx",
+            model = "$dir/$model",
             voices = "$dir/voices.bin",
             tokens = "$dir/tokens.txt",
             dataDir = "$dir/espeak-ng-data",
@@ -58,6 +67,8 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
                 model = OfflineTtsModelConfig(kokoro = kokoro, numThreads = NUM_THREADS, provider = "cpu"),
             ),
         )
+        loadedModel = model
+        android.util.Log.i("SpotifyRJ", "voice model loaded: $model (${SystemClock.elapsedRealtime() - t0}ms)")
     }
 
     /**
@@ -71,7 +82,12 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
         loadLocked()
         withContext(Dispatchers.Default) {
             val kokoroSpeed = (speed / host.pitch).coerceIn(0.5f, 2.0f)
+            val t0 = SystemClock.elapsedRealtime()
             val audio = tts!!.generate(text, sid = host.speaker, speed = kokoroSpeed)
+            val tookS = (SystemClock.elapsedRealtime() - t0) / 1000.0
+            val clipS = audio.samples.size.toDouble() / audio.sampleRate
+            android.util.Log.i("SpotifyRJ", "voiced %.1fs in %.1fs (%.2fx real time, %s)"
+                .format(java.util.Locale.US, clipS, tookS, clipS / tookS, loadedModel))
             val samples = if (host.pitch == 1f) audio.samples else resample(audio.samples, host.pitch)
             GeneratedAudio(normalize(samples), audio.sampleRate)
         }
@@ -274,5 +290,7 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
         // The Dimensity 810 has 2 fast cores + 6 slow ones; on-device tests showed 2/4/6 threads
         // run at the same speed (~2.2x real time), so 2 leaves the other cores free.
         const val NUM_THREADS = 2
+        const val FULL_MODEL = "model.onnx" // kokoro-multi-lang-v1_0, 310 MB
+        const val LIGHT_MODEL = "model.int8.onnx" // kokoro-int8-multi-lang-v1_0, 114 MB (same voices and tokens)
     }
 }

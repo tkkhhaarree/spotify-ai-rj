@@ -68,6 +68,14 @@ class RJSettings(context: Context, file: String = "rj_settings") {
         get() = prefs.getBoolean("dynamic_dip", false)
         set(value) = prefs.edit().putBoolean("dynamic_dip", value).apply()
 
+    /**
+     * Use the lighter voice model (int8, 114 MB, in place of 310 MB) if it's on the phone: less memory,
+     * likely faster on the phone's chip, and on the PC it sounded almost the same.
+     */
+    var lightVoiceModel: Boolean
+        get() = prefs.getBoolean("light_voice_model", true)
+        set(value) = prefs.edit().putBoolean("light_voice_model", value).apply()
+
     /** Which Claude model writes the links. */
     var model: String
         get() = prefs.getString("model", BuildConfig.RJ_MODEL) ?: BuildConfig.RJ_MODEL
