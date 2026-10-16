@@ -403,7 +403,7 @@ Secrets go in a local `.env` file that is **never committed**.
   - **Fixes during tuning:** I checked tuning by numbers (all harmonics are clean multiples of the notes) and removed a DC offset from the pluck. After the user listened, the announcer got louder (+3.5 dB, deeper band dip), bassier (+6 dB below 200 Hz) and less echoey (2 repeats instead of 4, less reverb and doubling). Both were then lengthened to about 10s and given a couple more words.
 - **Jingles on air:**
   - **Files:** `python jingle.py --use` writes them to `audio/jingles/<station>_*.wav`. The PC show reads that folder, and the phone app packs it as assets (gradle `assets.srcDir("../../audio")`).
-  - **Rate:** one station ID in `JINGLE_EVERY = 3` is a jingle (alternating chug and slam). Spoken idents keep their own count, so all six still rotate.
+  - **Rate:** one station ID in `JINGLE_EVERY = 3` is a jingle (alternating chug and slam); later changed to **1 in 2** (user). Spoken idents keep their own count, so all six still rotate.
   - **Timing:** a jingle is music, so unlike a spoken ident it doesn't play over the song. It starts 1.5s before song A ends, song A pauses at its end, and song B comes in 1s before the jingle ends, under its ring-out.
   - **Levels:** on the PC, jingles play at ×0.65 (they're mastered about 6 dB above a spoken ident). On the phone they get no LoudnessEnhancer boost (the voice does).
   - **Phone playback:** reads 16-bit WAV files from the assets, and the player now handles stereo (`channels`).

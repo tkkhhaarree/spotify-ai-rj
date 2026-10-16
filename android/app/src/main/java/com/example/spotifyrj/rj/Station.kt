@@ -13,7 +13,7 @@ object Station {
     const val TAGLINE_EVERY = 2
 
     /** Of the station IDs, one in this many is a full jingle (assets/jingles/) instead of a spoken ident. */
-    const val JINGLE_EVERY = 3
+    const val JINGLE_EVERY = 2
 
     /** Give the exact time on one line in this many (other lines only get the part of day). */
     const val TIME_CHECK_EVERY = 6

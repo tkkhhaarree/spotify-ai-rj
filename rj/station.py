@@ -12,7 +12,7 @@ TIME_CHECK_EVERY = 6  # give the exact time on one link in this many
 # shuffled bag, so every 10 songs get exactly this mix without long streaks of one kind.
 # Of the station IDs, one in this many is a full jingle (audio/jingles/, made by jingle.py) instead of
 # a spoken ident, if the station has jingles.
-JINGLE_EVERY = 3
+JINGLE_EVERY = 2
 
 FORMAT_MIX = {
     "straight": 2,  # straight into the next song, no talk
