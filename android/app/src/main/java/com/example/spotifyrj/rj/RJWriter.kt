@@ -114,7 +114,8 @@ class RJWriter(private val model: () -> String) {
     suspend fun planDropIn(current: Track, upcoming: Track?, lyricsExcerpt: String): DropInPick =
         withContext(Dispatchers.IO) {
             val durationS = current.durationMs / 1000.0
-            val topic = Prompts.DROP_IN_TOPICS[linesSaid % Prompts.DROP_IN_TOPICS.size]
+            val topics = Prompts.DROP_IN_TOPICS.getValue(host.key)
+            val topic = topics[linesSaid % topics.size]
             val parts = mutableListOf(Prompts.DROP_IN_GUIDE)
             parts += shared()
             parts += Prompts.dropInSong(describe(current), durationS)

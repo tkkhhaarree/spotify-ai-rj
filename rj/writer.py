@@ -123,7 +123,8 @@ class RJWriter:
         "start_seconds", "line"}.
         """
         duration = current["duration_ms"] / 1000
-        topic = prompts.DROP_IN_TOPICS[self.lines_said % len(prompts.DROP_IN_TOPICS)]
+        topics = prompts.DROP_IN_TOPICS[self.host.key]
+        topic = topics[self.lines_said % len(topics)]
         parts = [prompts.DROP_IN_GUIDE, *self._shared()]
         parts.append(prompts.DROP_IN_SONG.format(current=_describe(current), duration=duration))
         if upcoming:

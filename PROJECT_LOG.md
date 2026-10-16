@@ -424,6 +424,14 @@ Secrets go in a local `.env` file that is **never committed**.
   - **Feedback during tuning:** the chopped, pitched "Ne… Ne… Neon!" vocal hook sounded odd in a TTS voice, so it became a single natural "Neon!".
   - **Roxy's imaging voice:** speed ×0.95, pitch ×0.98, light low end (+0.4 below 260 Hz). Mike's stays ×0.92 / ×0.92 with +6 dB below 220 Hz.
   - **Balance:** by measurement, voice-over-music level matched to Mike's approved jingles (about 10–12 dB). Pop pads got ×1.5 and the funk groove ×2.2.
+- **Roxy's persona, deepened (user):**
+  - **Source:** the user shared a list of DJ Cara's GTA V Non-Stop-Pop lines as the target feel. We borrowed her *comedic techniques*, written in our own words, with no lines copied and no real person named or imitated.
+  - **New traits:** bossy orders to the listener (now and then, sometimes softened with "please?"), overdramatic-then-undercut (threatens to cry, admits she's fine), satire of modern life (selfies, influencers, wellness fads, juice cleanses, dating apps, therapy-speak, the too-cool-for-pop crowd), pop's loudest defender ("no guilty pleasures, only people pretending"), rants that tumble then snap back to the music, and silly self-descriptions when she says her name. She keeps her warmth and flirty side. Radio-safe: no swearing and no drug jokes (the source has both).
+  - **Drop-in topics per host (PC + phone):** pop gets a bossy order, a dig at modern life, defending the song against snobs, an overdramatic plea not to change the station, the tease, and "whatever feels natural". Rock keeps its list.
+  - **Tuning by preview:**
+    - The first preview had "please" in 6 of 6 lines; after making orders occasional, 1 of 6.
+    - Then "honestly" showed up in 4 of 6; after adding a no-verbal-tics rule, 1 of 6.
+    - Sample: "Roxy, your slightly overcaffeinated host, will be over here pretending she can do that bassline with her hips."
 
 ## 8. Learning notes (AI/ML voice)
 
