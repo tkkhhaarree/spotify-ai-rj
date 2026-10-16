@@ -411,7 +411,10 @@ Secrets go in a local `.env` file that is **never committed**.
 - **First Roxy listening session on the phone (Sonnet 5.5):**
   - **What went right:** talk breaks landed on time (hitting the post and normal links), and idents used the new pet-name-free tagline and line. No pet names in about 9 lines. Lines were funny and on-song ("Five artists on one track and somehow everybody got a turn, that's what I call good manners").
   - **Bug: junk on drop-in lines.** All 3 drop-ins ended with junk: `</br>` or `}</br>`. It only happens on the structured (JSON) drop-in output, never on talk breaks. Fix: `clean()` / `_clean()` now remove anything tag-like (`</?[A-Za-z][^>]*>`), collapse spaces, then trim quotes, braces and brackets (PC and phone). Patched on the phone.
-  - **Still open:** one drop-in line ran 3.6s past its moment (a 9s line for an 8s chant). The idea is to give Claude a word budget for the moment it picks, and skip the drop-in if the voiced line still overruns by more than about 2s.
+  - **Drop-in overrun, left as is (user):** one drop-in line ran 3.6s past its moment ("Need to Know": about 29 words where only ~5.4s, roughly 19 words, fit after the settle-in pause).
+    - **Not a pace problem:** I measured the voices at speed 1.0: Michael 2.79 and Isabella 3.30 words/s. At the speeds in use, Mike speaks about 3.35 and Roxy about 3.56 words/s, so Roxy is the faster talker, and per-host pace in the prompt wouldn't help.
+    - **Cause:** Sonnet ignoring "never longer than the moment" on a very short moment. It happened on 1 of about 39 logged drop-ins (none in about 36 earlier ones on Opus).
+    - **Options considered but not taken (judged too harsh or unnecessary):** a word budget, skipping a drop-in when it overruns, a shorter settle-in pause for long lines, and Opus just for drop-ins.
 
 ## 8. Learning notes (AI/ML voice)
 
