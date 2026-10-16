@@ -541,7 +541,7 @@ class OnAir(
             loudness >= 1f -> DipChoice(true, fullLevel, "$level → loud: usual dip")
             loudness <= 0f -> DipChoice(false, 1f, "$level → quiet: no dip")
             else -> DipChoice(
-                dip = settings.dropInDip == RJSettings.DIP_SPOTIFY || loudness >= 0.5f,
+                dip = true, // Android's dip has one depth: anything above near-silence gets it
                 spotifyLevel = 1f - loudness * (1f - fullLevel),
                 note = "$level → in between (%.0f%% of the way to loud)".format(Locale.US, loudness * 100),
             )
@@ -751,8 +751,10 @@ class OnAir(
         // phone volume): full choruses -31 to -35 dB, quiet verses about -38, breakdowns -39/-40, soft piano
         // intros and endings winding down about -43. Choruses/hooks keep the usual dip; soft passages get none.
         private const val MEASURE_MS = 2000L // average the music's level over this long before he talks
-        private const val LOUD_DB = -36.0 // at or above: the usual dip
-        private const val QUIET_DB = -42.0 // at or below: no dip
+        // Recalibrated after a listening session: choruses and hooks under drop-ins measured -41 to -46 dB, and
+        // the listener wanted those dipped. Only near-silence (fade-outs, soft intros) goes undipped now.
+        private const val LOUD_DB = -42.0 // at or above: the usual dip
+        private const val QUIET_DB = -50.0 // at or below: no dip
         private const val LATE_S = 2.0 // a talk break this late can't hit the post any more
 
         // Test mode (the PC's --jump)

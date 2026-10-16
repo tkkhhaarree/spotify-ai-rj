@@ -443,6 +443,12 @@ Secrets go in a local `.env` file that is **never committed**.
   - **Personalities:** both now say an occasional swear word is fine when the break's instructions allow it.
   - **Preview:** Roxy used it once ("bloody well dance") and Mike passed on his slot. No other swearing.
   - **Separate slip in the same preview:** Mike said "Mick Strummer". He meant Mick Jones; Joe Strummer is the other frontman. It's an occasional Sonnet fact error.
+- **Loudness-aware dip, recalibrated (user: "it should have dipped a bit"):**
+  - **What happened:** in the second Roxy session, drop-ins over choruses and hooks measured -41 to -46 dB, below the old QUIET_DB (-42), so 3 of 4 got no dip.
+  - **Constraint:** Android's dip (the phone's mode) has a single fixed depth, so partial dips are impossible there.
+  - **Fix:** LOUD_DB -36 → **-42** and QUIET_DB -42 → **-50**. In Android mode, anything above near-silence now gets the dip. Only fade-outs and soft intros (≤ -50 dB) go undipped. Spotify-volume mode still scales proportionally in between.
+- **First live jingle (neon_bounce):** it started 1.4s before the song's end, song A paused at its end, song B came in 0.7s before the jingle finished (Spotify took 1.4s to respond), and the dip was released at the end. First drop-in after the tag fix came through clean.
+- **Small known issue:** time checks in talk breaks can be ~3 min stale ("8:24" said at 8:27), because phone talk breaks are written ~2 min ahead.
 
 ## 8. Learning notes (AI/ML voice)
 
