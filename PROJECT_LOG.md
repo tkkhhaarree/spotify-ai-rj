@@ -438,6 +438,11 @@ Secrets go in a local `.env` file that is **never committed**.
   - **Rock drop-in topics:** era riff, mellow wisdom with a dry punchline, the tease, the open road and the night, a gentle grumble about modern life, and "whatever feels natural".
   - **Tuning by preview:** the release year turned up in 5 of 6 links, so a rule now says mention it only when it adds something (0 of 6 after).
   - **Samples:** "indecision is just freedom wearing a heavy coat, which sounds wise until you realize it's also how I ended up with three gym memberships"; "the best relationship advice ever given came from a man who never once followed it, and he was me".
+- **Occasional swearing (user: "like the GTA versions, just don't overdo it"):**
+  - **Rationed in code, like pet names:** `SWEAR_EVERY = 5` (station.py / Station.kt). One line in 5 gets `SWEAR_OK` ("one swear word if it lands naturally: damn, hell, bloody, arse, bastard, bollocks, wanker…; no f-word, no slurs, nothing aimed at the listener; skipping is fine"). Every other line gets `SWEAR_NONE`. The allowed slot is offset from the pet-name slot.
+  - **Personalities:** both now say an occasional swear word is fine when the break's instructions allow it.
+  - **Preview:** Roxy used it once ("bloody well dance") and Mike passed on his slot. No other swearing.
+  - **Separate slip in the same preview:** Mike said "Mick Strummer". He meant Mick Jones; Joe Strummer is the other frontman. It's an occasional Sonnet fact error.
 
 ## 8. Learning notes (AI/ML voice)
 
