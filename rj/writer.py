@@ -1,5 +1,6 @@
 """Decides what the RJ is asked to say, and asks Claude. All prompt text lives in rj/prompts.py."""
 
+import re
 import json
 import os
 from datetime import datetime
@@ -18,7 +19,9 @@ def _describe(track: dict) -> str:
 
 def _clean(line: str) -> str:
     """What the voice should read: no stray quote marks, braces or brackets wrapped around (or left
-    dangling on) the line. (Sonnet once left a JSON "}" at the end of a drop-in line.)"""
+    dangling on) the line, and no HTML-ish tags. (Sonnet once left a JSON "}" at the end of a drop-in
+    line, and once a "</br>".)"""
+    line = re.sub(r"\s+", " ", re.sub(r"</?[A-Za-z][^>]*>", " ", line))
     return line.strip().strip('"“”{}[]').strip()
 
 
