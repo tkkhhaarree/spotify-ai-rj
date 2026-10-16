@@ -57,6 +57,9 @@ class OnAir(
     /** Who's hosting this show: picked in Settings, fixed until the show stops (their idents are voiced at the start). */
     val host: Host = settings.currentHost
 
+    /** The station's jingles (name, audio, channels); none for a station without any. */
+    private val jingles = voice.jingles(host.station)
+
     // Read fresh from Settings each time, so changes apply to the next moment.
     private val talkOverS get() = settings.talkOverSeconds.toDouble()
     private val overlapSettingMs get() = (settings.overlapSeconds * 1000).toLong()
@@ -107,6 +110,8 @@ class OnAir(
         val introS: Double? = null, // hitting the post: song B's vocals start this far in
         val note: String = "", // why it's a normal link, if it is
         val prepS: Double = 0.0,
+        val channels: Int = 1, // jingles are stereo
+        val boostDb: Float? = null, // null: the Settings voice boost (jingles: none, they're mastered loud)
     )
 
     private fun log(text: String) {
@@ -116,7 +121,8 @@ class OnAir(
 
     suspend fun run() = supervisorScope {
         writer.startShow(host)
-        log("${host.rjName} on ${host.station.name} ${host.station.frequency}")
+        log("${host.rjName} on ${host.station.name} ${host.station.frequency}" +
+            if (jingles.isNotEmpty()) " · ${jingles.size} jingles (one station ID in ${Station.JINGLE_EVERY})" else "")
         status("Loading voice...")
         voice.load()
         val idents = async { voiceIdents() }
@@ -429,13 +435,25 @@ class OnAir(
     }
 
     private suspend fun prepareIdent(idents: Deferred<List<Pair<String, GeneratedAudio>>>, count: Int): Switch? {
+        // One station ID in Station.JINGLE_EVERY is a jingle: it's music, so it plays between the songs
+        // (song A pauses at its end) and song B comes in under its last chord.
+        if (jingles.isNotEmpty() && count % Station.JINGLE_EVERY == Station.JINGLE_EVERY - 1) {
+            val (name, audio, channels) = jingles[(count / Station.JINGLE_EVERY) % jingles.size]
+            return Switch(
+                nextId = null, line = "[jingle: $name]", audio = audio,
+                speechS = audio.samples.size.toDouble() / channels / audio.sampleRate,
+                startBeforeEndS = JINGLE_OVER_A_S, overlapMs = JINGLE_OVERLAP_MS, pauseSongA = true,
+                channels = channels, boostDb = 0f,
+            )
+        }
         if (!idents.isCompleted) {
             log("station idents are still being voiced; straight into the next song this time")
             return null
         }
         val list = idents.await()
         if (list.isEmpty()) return null
-        val (line, audio) = list[count % list.size]
+        val spoken = if (jingles.isNotEmpty()) count - count / Station.JINGLE_EVERY else count // spoken idents so far
+        val (line, audio) = list[spoken % list.size]
         return Switch(
             nextId = null, line = line, audio = audio, speechS = audio.samples.size.toDouble() / audio.sampleRate,
             startBeforeEndS = IDENT_OVER_A_S, overlapMs = 0L, pauseSongA = false,
@@ -600,7 +618,7 @@ class OnAir(
             // so talk breaks and idents keep the usual dip for now.
             RJ.meter.averageDb(MEASURE_MS)?.let { this.log("music level before the RJ: %.1f dB (usual dip)".format(Locale.US, it)) }
             this.log("🎙️ RJ: ${s.line}")
-            val playing = voice.start(s.audio) // Spotify ducks via audio focus
+            val playing = voice.start(s.audio, channels = s.channels, boostDb = s.boostDb ?: settings.voiceBoostDb) // Spotify ducks via audio focus
             log("RJ starts (%.1fs of speech); song A ends in %.1fs".format(Locale.US,
                 playing.remainingMs() / 1000.0, (songEnd - SystemClock.elapsedRealtime()) / 1000.0))
             try {
@@ -724,6 +742,8 @@ class OnAir(
         private const val MIN_INTRO_S = 1.5 // vocals sooner than this: a normal link instead
         private const val MAX_INTRO_S = 25.0 // treat longer instrumental intros as "talk over the first 25 s"
         private const val IDENT_OVER_A_S = 3.5 // station ident: start this long before the song ends (songs often fade out)
+        private const val JINGLE_OVER_A_S = 1.5 // jingle: start just before song A ends (then it pauses)...
+        private const val JINGLE_OVERLAP_MS = 1000L // ...and song B comes in under the jingle's ring-out
         private const val PRECISE_START_S = 2.0 // hand over to goOnAir this long early; it waits for the exact moment
         private const val FRESH_READING_MAX_MS = 1500L // a last-moment position check slower than this is ignored
 

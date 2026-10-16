@@ -107,6 +107,44 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
 
     private val cacheDir = File(context.filesDir, "voice-cache")
 
+    /**
+     * The station's jingles (assets/jingles/<station>_*.wav, 16-bit, usually stereo), as
+     * (name, interleaved samples, channels). Made on the PC by jingle.py and shared with it.
+     */
+    fun jingles(station: StationInfo): List<Triple<String, GeneratedAudio, Int>> {
+        val slug = station.name.lowercase().replace(" ", "_")
+        val names = context.assets.list("jingles").orEmpty().filter { it.startsWith("${slug}_") && it.endsWith(".wav") }.sorted()
+        return names.mapNotNull { name ->
+            runCatching {
+                val (audio, channels) = readWav(context.assets.open("jingles/$name").use { it.readBytes() })
+                Triple(name.removeSuffix(".wav"), audio, channels)
+            }.onFailure { android.util.Log.e("SpotifyRJ", "Couldn't read jingle $name", it) }.getOrNull()
+        }
+    }
+
+    /** A 16-bit PCM WAV file: walks the chunks for "fmt " (channels, rate) and "data". */
+    private fun readWav(bytes: ByteArray): Pair<GeneratedAudio, Int> {
+        val buf = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        var pos = 12 // after "RIFF", size, "WAVE"
+        var channels = 1
+        var rate = 44100
+        while (pos + 8 <= bytes.size) {
+            val id = String(bytes, pos, 4, Charsets.US_ASCII)
+            val size = buf.getInt(pos + 4)
+            if (id == "fmt ") {
+                channels = buf.getShort(pos + 10).toInt()
+                rate = buf.getInt(pos + 12)
+                require(buf.getShort(pos + 22).toInt() == 16) { "only 16-bit WAV is supported" }
+            } else if (id == "data") {
+                val n = minOf(size, bytes.size - pos - 8) / 2
+                val samples = FloatArray(n) { buf.getShort(pos + 8 + it * 2) / 32768f }
+                return GeneratedAudio(samples, rate) to channels
+            }
+            pos += 8 + size + (size and 1)
+        }
+        error("no audio data in WAV")
+    }
+
     /** Sample rate, sample count, then the float samples. */
     private fun writeClip(file: File, audio: GeneratedAudio) {
         cacheDir.mkdirs()
@@ -151,8 +189,10 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
      * [dip]: hold audio focus so Android dips Spotify (off when we lower Spotify's own volume instead).
      * [delayMs]: start the voice this long after the dip begins, so the music is already down.
      */
-    fun start(audio: GeneratedAudio, dip: Boolean = true, delayMs: Long = 0): Playing =
-        Playing(audio, dip, delayMs, settings.voiceBoostDb)
+    fun start(
+        audio: GeneratedAudio, dip: Boolean = true, delayMs: Long = 0,
+        channels: Int = 1, boostDb: Float = settings.voiceBoostDb,
+    ): Playing = Playing(audio, dip, delayMs, boostDb, channels)
 
     /**
      * One RJ clip playing. While it plays we hold "transient, may duck" audio focus, so Android
@@ -160,7 +200,7 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
      * immediately ask for it again, keeping Spotify ducked under the RJ's last words. Stopping
      * releases focus, and Android brings Spotify back up smoothly: the "swell".
      */
-    inner class Playing(audio: GeneratedAudio, private val dip: Boolean, delayMs: Long, boostDb: Float) {
+    inner class Playing(audio: GeneratedAudio, private val dip: Boolean, delayMs: Long, boostDb: Float, channels: Int = 1) {
         private val audioManager = context.getSystemService(AudioManager::class.java)
         private val mainHandler = Handler(Looper.getMainLooper())
         private val attributes = AudioAttributes.Builder()
@@ -191,7 +231,7 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
                     AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                         .setSampleRate(audio.sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setChannelMask(if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO)
                         .build()
                 )
                 .setTransferMode(AudioTrack.MODE_STATIC)
@@ -207,7 +247,7 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
                 }
             }.getOrNull()
             if (delayMs > 0) mainHandler.postDelayed({ if (!stopped) track.play() }, delayMs) else track.play()
-            endsAt = SystemClock.elapsedRealtime() + delayMs + samples.size * 1000L / audio.sampleRate
+            endsAt = SystemClock.elapsedRealtime() + delayMs + samples.size / channels * 1000L / audio.sampleRate
         }
 
         /** Milliseconds of speech left. */

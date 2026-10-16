@@ -15,16 +15,19 @@ Usage:
 """
 
 import concurrent.futures
+import glob
+import os
 import sys
 import time
 
 import requests
 import spotipy
+import soundfile as sf
 from dotenv import load_dotenv
 
 import phase3
 from phase2 import next_in_queue
-from rj import hosts, lyrics
+from rj import hosts, lyrics, station
 from rj.format_clock import FormatClock
 from rj.spotify_client import SpotifyLoginExpired, describe, get_spotify
 from rj.voice import RJVoice
@@ -39,6 +42,9 @@ TALK_OVER_A_S = 10  # talk break: how much of the ending song the RJ talks over 
 MIN_OVER_A_S, MAX_OVER_A_S = 2, 25  # ...whatever his line's real length turns out to be
 MAX_INTRO_S = 25  # treat longer instrumental intros as "talk over the first 25 s"
 IDENT_OVER_A_S = 3.5  # station ident: start this long before the song ends (songs often fade out at the very end)
+JINGLE_OVER_A_S = 1.5  # jingle (it's music): start just before song A ends, then song A pauses...
+JINGLE_OVERLAP_S = 1.0  # ...and song B comes in under the jingle's last chord as it rings out
+JINGLE_GAIN = 0.65  # jingles are mastered loud (about 6 dB above a spoken ident); bring them into line
 
 JUMP_LEAD_S = 8  # --jump: land this long before a drop-in
 JUMP_AFTER_S = 8  # --jump: keep listening this long after a drop-in, then skip to the next song
@@ -123,10 +129,27 @@ def prepare_talk_break(sp, writer: RJWriter, voice: RJVoice, track: dict) -> dic
     return prepared
 
 
-def prepare_ident(sp, idents: list[dict], count: int) -> dict:
-    ident = idents[count % len(idents)]
+def load_jingles(host) -> list[dict]:
+    """The station's jingles (audio/jingles/<station>_*.wav, made by `jingle.py --use`), if it has any."""
+    slug = host.station.name.lower().replace(" ", "_")
+    jingles = []
+    for path in sorted(glob.glob(f"audio/jingles/{slug}_*.wav")):
+        audio, sr = sf.read(path, dtype="float32")
+        jingles.append({"line": f"[jingle: {os.path.basename(path)[:-4]}]", "audio": audio * JINGLE_GAIN, "sr": sr})
+    return jingles
+
+
+def prepare_ident(sp, idents: list[dict], jingles: list[dict], count: int) -> dict:
+    """A spoken ident over the end of the song, or (one in station.JINGLE_EVERY) a jingle in between songs."""
     upcoming = next_in_queue(sp)
-    return {**ident, "next_id": upcoming["id"] if upcoming else "", "start_before_end": IDENT_OVER_A_S,
+    next_id = upcoming["id"] if upcoming else ""
+    if jingles and count % station.JINGLE_EVERY == station.JINGLE_EVERY - 1:
+        jingle = jingles[(count // station.JINGLE_EVERY) % len(jingles)]
+        return {**jingle, "next_id": next_id, "start_before_end": JINGLE_OVER_A_S,
+                "overlap": JINGLE_OVERLAP_S, "pause_song_a": True}
+    spoken = count - count // station.JINGLE_EVERY if jingles else count  # spoken idents so far
+    ident = idents[spoken % len(idents)]
+    return {**ident, "next_id": next_id, "start_before_end": IDENT_OVER_A_S,
             "overlap": 0.0, "pause_song_a": False}
 
 
@@ -158,6 +181,9 @@ def main() -> None:
     for text in host.station.idents:
         audio, sr = voice.synth(text)
         idents.append({"line": text, "audio": audio, "sr": sr})
+    jingles = load_jingles(host)
+    if jingles:
+        log(f"{len(jingles)} station jingles (one station ID in {station.JINGLE_EVERY})")
     worker = concurrent.futures.ThreadPoolExecutor(max_workers=1)  # Claude + voice, one job at a time
     clock = FormatClock()
     idents_played = 0
@@ -253,7 +279,7 @@ def main() -> None:
                         if kind == "talk_break":
                             switch_future = worker.submit(prepare_talk_break, sp, writer, voice, track)
                         else:
-                            switch_future = worker.submit(prepare_ident, sp, idents, idents_played)
+                            switch_future = worker.submit(prepare_ident, sp, idents, jingles, idents_played)
                             idents_played += 1
                     if switch is None and switch_future is not None and switch_future.done():
                         try:

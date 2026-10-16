@@ -394,6 +394,20 @@ Secrets go in a local `.env` file that is **never committed**.
 - **Fewer pet names for Roxy (user):** a pet name is now allowed on 1 line in 6 (`pet_name_every` 2 → 6), and only if it really adds something. Her personality says her charm is in what she says, not in pet names. Pet names are gone from her tagline ("The night's still young.") and ident ("Stay right there."). In a 6-line preview she used none, even on the line that allowed one.
 - **Roxy on the phone:** new `Hosts.kt` (`Host`, `StationInfo`, `Hosts.ROCK` / `Hosts.POP`); `Station.kt` now holds only the shared rates. The phone checks its `voices.bin` against the PC's voices: Michael = speaker 16, **Isabella = speaker 22** (exact match). `Prompts.persona(host)` mirrors the PC version (identity + per-host personality + shared rules; Mike also gets his cheeky line now), along with `stationIdPlain(station)` and `PET_NAME_OK/NONE`. `RJWriter.startShow(host)` resets the RJ's memory when the host changes. `RJVoice.synth(text, host, speed)` uses the host's speaker and pitch: as on the PC, Kokoro speaks at speed/pitch and the result is resampled to raise the pitch (Roxy +4%). The ident cache key now includes speaker, pitch and speed, so Mike's idents are re-voiced once.
 - **Settings:** a Host picker (RJ Mike / Roxy) takes effect at the next show start. Each host keeps their own voice speed (`voice_speed_<host>`, defaulting to `RJ_ROCK_VOICE_SPEED` / `RJ_POP_VOICE_SPEED` from `.env`; Mike's old `voice_speed` carries over), and Test voice uses the selected host. New BuildConfig fields: `RJ_HOST` and `RJ_ROCK/POP_VOICE_SPEED/PITCH`. The notification shows the host ("Roxy is on air").
+- **Station jingles (`jingle.py`):** two ~10s rock stings for Midnight Amp, built from scratch with numpy (no samples, no music model):
+  - **Guitars:** Karplus-Strong plucked strings. A burst of noise circulates in a delay line one period long and is softened on each pass, so it rings like a string. Stacked into power chords, distorted with tanh, filtered like an amp cabinet, and double-tracked left and right.
+  - **Drums:** a kick (a sine sweeping down in pitch), a snare (filtered noise plus a tone), and a crash.
+  - **Reverb:** convolution with a burst of decaying noise.
+  - **Voice:** Mike's, 8% deeper and slower than on air, bass-boosted, compressed and almost dry, with a short delay on the frequency. The band dips under it.
+  - **The two jingles:** *slam* (riff ×2, "This is Midnight Amp", snare fill, big hit, "Ninety-eight point eight FM", ending riff) and *chug* (palm-muted build-up, "You're on Midnight Amp", lift, "Ninety-eight point eight FM. Loud after dark.", ending riff).
+  - **Fixes during tuning:** I checked tuning by numbers (all harmonics are clean multiples of the notes) and removed a DC offset from the pluck. After the user listened, the announcer got louder (+3.5 dB, deeper band dip), bassier (+6 dB below 200 Hz) and less echoey (2 repeats instead of 4, less reverb and doubling). Both were then lengthened to about 10s and given a couple more words.
+- **Jingles on air:**
+  - **Files:** `python jingle.py --use` writes them to `audio/jingles/<station>_*.wav`. The PC show reads that folder, and the phone app packs it as assets (gradle `assets.srcDir("../../audio")`).
+  - **Rate:** one station ID in `JINGLE_EVERY = 3` is a jingle (alternating chug and slam). Spoken idents keep their own count, so all six still rotate.
+  - **Timing:** a jingle is music, so unlike a spoken ident it doesn't play over the song. It starts 1.5s before song A ends, song A pauses at its end, and song B comes in 1s before the jingle ends, under its ring-out.
+  - **Levels:** on the PC, jingles play at ×0.65 (they're mastered about 6 dB above a spoken ident). On the phone they get no LoudnessEnhancer boost (the voice does).
+  - **Phone playback:** reads 16-bit WAV files from the assets, and the player now handles stereo (`channels`).
+  - Neon has no jingles yet, so Roxy only does spoken idents.
 
 ## 8. Learning notes (AI/ML voice)
 

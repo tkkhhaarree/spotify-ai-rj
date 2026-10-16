@@ -14,6 +14,8 @@ fun env(name: String, default: String = ""): String = rootEnv[name] ?: default
 
 android {
     namespace = "com.example.spotifyrj"
+    // Station jingles (made by jingle.py --use) are shared with the PC: audio/jingles/ -> assets/jingles/.
+    sourceSets["main"].assets.srcDir("../../audio")
     compileSdk {
         version = release(37)
     }
