@@ -19,8 +19,19 @@ MODEL_DIR = "models"
 
 
 class RJVoice:
-    def __init__(self, voice: str | None = None, speed: float | None = None, pitch: float | None = None):
-        self.kokoro = Kokoro(f"{MODEL_DIR}/kokoro-v1.0.onnx", f"{MODEL_DIR}/voices-v1.0.bin")
+    def __init__(self, voice: str | None = None, speed: float | None = None, pitch: float | None = None,
+                 model: str | None = None, threads: int | None = None):
+        # model: which Kokoro file (RJ_KOKORO_MODEL, default the full-precision one; also .fp16 / .int8).
+        # threads: CPU threads for the model (default: onnxruntime's choice, all cores).
+        model = model or os.environ.get("RJ_KOKORO_MODEL", "kokoro-v1.0.onnx")
+        if threads:
+            import onnxruntime as ort
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = threads
+            session = ort.InferenceSession(f"{MODEL_DIR}/{model}", opts, providers=["CPUExecutionProvider"])
+            self.kokoro = Kokoro.from_session(session, f"{MODEL_DIR}/voices-v1.0.bin")
+        else:
+            self.kokoro = Kokoro(f"{MODEL_DIR}/{model}", f"{MODEL_DIR}/voices-v1.0.bin")
         self.voice_spec = voice or os.environ.get("RJ_ROCK_VOICE", "am_michael")
         self.speed = speed or float(os.environ.get("RJ_ROCK_VOICE_SPEED", "1.20"))  # <1 = more relaxed delivery
         self.pitch = pitch or float(os.environ.get("RJ_ROCK_VOICE_PITCH", "1.0"))  # <1 = deeper
