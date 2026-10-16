@@ -1,5 +1,5 @@
-"""Station jingles: a short rock sting with the station name, built from scratch (no samples, no
-music model). Everything is synthesized with numpy:
+"""Station jingles: a short sting with the station name, built from scratch (no samples, no music
+model). Midnight Amp gets rock (guitars), Neon gets pop (synths). Everything is synthesized with numpy:
 
 - Guitars: Karplus-Strong plucked strings (a burst of noise circulating in a delay line one
   period long, softened a little on every pass: it rings like a string), stacked into power
@@ -9,12 +9,17 @@ music model). Everything is synthesized with numpy:
   (bright noise with a long decay).
 - Voice: the host's Kokoro voice, deeper, slower and bass-boosted like an imaging announcer,
   with a delay ("eight... eight...") on the last line. The band dips under the voice (sidechain).
+- Pop (Neon): "supersaw" chords (several slightly detuned sawtooth waves per note, spread left and
+  right: the classic big, shimmering synth), a sub bass, a plucky arpeggio, bell sparkles, a noise
+  riser into the drop, and four-on-the-floor kick, claps and hi-hats.
+- Quirky pop (Neon): a funky octave bass, syncopated kick, claps, cowbell, offbeat stabs, a laser
+  zap, the station name as a one-word hook, a stutter ("o-o-one-oh-one...") and a tape-stop ending.
 - Reverb: convolution with a burst of decaying noise.
 
 Usage:
     python jingle.py                # Midnight Amp jingles -> samples/jingles/ (to listen to)
     python jingle.py --host pop     # (same rock band, Roxy's station and voice)
-    python jingle.py --use          # ...and put them on air: audio/jingles/ (the PC show and the phone app)
+    python jingle.py --use          # ...and put the picked ones (ON_AIR) on air: audio/jingles/ (PC show + phone app)
 """
 
 import os
@@ -125,10 +130,11 @@ def to_sr(audio: np.ndarray, sr: int) -> np.ndarray:
     return np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio)
 
 
-def imaging_voice(voice: RJVoice, text: str) -> np.ndarray:
+def imaging_voice(voice: RJVoice, text: str, bass: float = 1.0, bass_hz: float = 220) -> np.ndarray:
+    """[bass]: how much low end to add (1.0 = about +6 dB below [bass_hz]: Mike's chesty announcer)."""
     audio, sr = voice.synth(text)
     v = to_sr(audio, sr)
-    v = v + band(v, 0, 220) * 1.0  # low-end boost (about +6 dB of chest below ~200 Hz)
+    v = v + band(v, 0, bass_hz) * bass  # low-end boost
     v = v / (np.abs(v).max() + 1e-9)
     v = np.tanh(2.5 * v) / np.tanh(2.5)  # compressed, up-front
     double = np.concatenate([np.zeros(int(0.012 * SR)), v])[:len(v)]
@@ -148,7 +154,8 @@ def delay(x: np.ndarray, seconds: float = 0.32, feedback: float = 0.25, repeats:
 # ── Arrangement ─────────────────────────────────────────────────────────────
 
 class Mix:
-    def __init__(self, seconds: float):
+    def __init__(self, seconds: float, music_gain: float = 1.0):
+        self.music_gain = music_gain  # pop is matched to rock's voice-over-music balance with this
         n = int(seconds * SR)
         self.guitar = np.zeros((n, 2))
         self.drums = np.zeros(n)
@@ -169,6 +176,16 @@ class Mix:
             self._add(self.drums, t, {"kick": kick, "snare": snare, "crash": crash}[d](),
                       {"kick": 1.0, "snare": 0.7, "crash": 0.45}[d])
 
+    def layer(self, t: float, x: np.ndarray, gain: float = 1.0):
+        """Any instrument on the music bus: mono (centre) or stereo (n, 2)."""
+        if x.ndim == 1:
+            x = np.stack([x, x], axis=1)
+        for ch in (0, 1):
+            self._add(self.guitar[:, ch], t, x[:, ch], gain)
+
+    def drum(self, t: float, x: np.ndarray, gain: float = 1.0):
+        self._add(self.drums, t, x, gain)
+
     def say(self, t: float, audio: np.ndarray):
         self._add(self.voice, t, audio)
 
@@ -180,7 +197,12 @@ class Mix:
         duck = 1 - 0.65 * np.clip(env / (env.max() + 1e-9) * 3, 0, 1)
         guitar = self.guitar * duck[:, None] * 0.32
         drums = self.drums * (0.6 + 0.4 * duck) * 0.55
-        music = guitar + drums[:, None]
+        music = (guitar + drums[:, None]) * self.music_gain
+        talking = np.abs(self.voice) > 0.02
+        self.stats = {  # for balancing a new style against the approved ones
+            "voice_rms": float(np.sqrt((self.voice[talking] ** 2).mean())) if talking.any() else 0.0,
+            "music_rms": float(np.sqrt((music ** 2).mean())),
+        }
         wet = np.stack([convolve(music[:, c], reverb_ir()) [:len(music)] for c in (0, 1)], axis=1)
         vwet = convolve(self.voice, reverb_ir(1.2, 4.0))[:len(self.voice)]
         mix = music + wet * 0.6 + (self.voice + vwet * 0.12)[:, None] * 1.35  # voice up front, nearly dry
@@ -280,19 +302,385 @@ def jingle_chug(voice: RJVoice, name: str, freq: str, tagline: str) -> np.ndarra
     return trim_tail(m.render(), 0.8)
 
 
+
+# ── Pop (Neon) ──────────────────────────────────────────────────────────────
+
+POP_BPM = 118
+POP_BEAT = 60 / POP_BPM
+POP_MUSIC_GAIN = 1.5  # +3.5 dB: puts Roxy's voice-over-music balance level with Mike's approved jingles
+
+# A minor pop: vi-IV-I-V style. Pad notes (Hz), sub-bass root, and arpeggio notes an octave up.
+POP_CHORDS = {
+    "Am": ((220.00, 261.63, 329.63), 110.00, (440.00, 523.25, 659.26, 523.25)),
+    "F": ((174.61, 220.00, 261.63), 87.31, (349.23, 440.00, 523.25, 440.00)),
+    "C": ((196.00, 261.63, 329.63), 65.41, (392.00, 523.25, 659.26, 523.25)),
+    "G": ((196.00, 246.94, 293.66), 98.00, (392.00, 493.88, 587.33, 493.88)),
+}
+
+
+def _env(n: int, attack: float = 0.008, release: float = 0.08) -> np.ndarray:
+    e = np.ones(n)
+    a, r = min(int(attack * SR), n // 2), min(int(release * SR), n // 2)
+    e[:a] = np.linspace(0, 1, a)
+    e[n - r:] = np.linspace(1, 0, r)
+    return e
+
+
+def _saw(freq: float, n: int) -> np.ndarray:
+    t = np.arange(n) / SR
+    return ((t * freq + rng.random()) % 1) * 2 - 1
+
+
+def supersaw(notes, seconds: float, voices: int = 5, detune: float = 0.011, bright: float = 5000) -> np.ndarray:
+    """The big trance/pop synth: each note is several sawtooths a few cents apart, spread L/R."""
+    n = int(seconds * SR)
+    out = np.zeros((n, 2))
+    for f in notes:
+        for v in range(voices):
+            spread = (v - (voices - 1) / 2) / ((voices - 1) / 2)  # -1..1
+            wave = _saw(f * (1 + detune * spread), n)
+            out[:, 0] += wave * (0.5 - 0.4 * spread)
+            out[:, 1] += wave * (0.5 + 0.4 * spread)
+    for c in (0, 1):
+        out[:, c] = band(out[:, c], 150, bright)
+    out *= _env(n, 0.01, 0.12)[:, None]
+    return out / (np.abs(out).max() + 1e-9)
+
+
+def sub_bass(freq: float, seconds: float) -> np.ndarray:
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    x = np.sin(2 * np.pi * freq * t) + 0.3 * np.sin(4 * np.pi * freq * t)  # 2nd harmonic: audible on small speakers
+    return np.tanh(1.5 * x) * _env(n, 0.005, 0.04)
+
+
+def pluck(freq: float, seconds: float = 0.22) -> np.ndarray:
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    x = _saw(freq, n) * 0.6 + np.sign(np.sin(2 * np.pi * freq * t)) * 0.4
+    return band(x, 200, 4000) * np.exp(-t * 16) * _env(n, 0.002, 0.02)
+
+
+def bell(freq: float, seconds: float = 1.6) -> np.ndarray:
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    x = (np.sin(2 * np.pi * freq * t) * np.exp(-t * 3)
+         + 0.4 * np.sin(2 * np.pi * freq * 2.76 * t) * np.exp(-t * 6)  # bell-like (inharmonic) partials
+         + 0.2 * np.sin(2 * np.pi * freq * 5.40 * t) * np.exp(-t * 10))
+    return x * _env(n, 0.002, 0.1)
+
+
+def clap() -> np.ndarray:
+    n = int(0.35 * SR)
+    t = np.arange(n) / SR
+    noise = band(rng.standard_normal(n), 900, 4000)
+    bursts = sum(np.where(t >= d, np.exp(-(t - d) * 90), 0) for d in (0.0, 0.011, 0.022))  # several hands
+    return noise * (bursts * 0.7 + np.where(t >= 0.03, np.exp(-(t - 0.03) * 20), 0) * 0.5)
+
+
+def hat() -> np.ndarray:
+    n = int(0.08 * SR)
+    t = np.arange(n) / SR
+    return band(rng.standard_normal(n), 7000) * np.exp(-t * 60)
+
+
+def riser(seconds: float) -> np.ndarray:
+    """White-noise swell into the drop."""
+    n = int(seconds * SR)
+    ramp = np.linspace(0, 1, n) ** 2.5
+    return band(rng.standard_normal(n), 1500, 12000) * ramp
+
+
+def pop_bar(m: Mix, t: float, chords: list[str], beats_each: float = 2, drums: bool = True, arp: bool = True,
+            pad_gain: float = 0.55) -> float:
+    """Chords from beat [t]: supersaw pad, sub bass, 16th-note arp, and (optionally) the dance beat.
+    Returns the beat it ends on."""
+    b = POP_BEAT
+    for chord in chords:
+        pad, root, arp_notes = POP_CHORDS[chord]
+        m.layer(t * b, supersaw(pad, beats_each * b), pad_gain)
+        m.layer(t * b, sub_bass(root, beats_each * b), 0.7)
+        steps = int(beats_each * 4)
+        for k in range(steps):
+            at = (t + k / 4) * b
+            if arp:
+                m.layer(at, pluck(arp_notes[k % 4] * (2 if k % 8 >= 4 else 1)), 0.22)
+            if drums:
+                if k % 4 == 0:
+                    m.drum(at, kick(), 1.0)
+                if k % 4 == 2:
+                    m.drum(at, hat(), 0.35)
+                if k % 8 == 4:
+                    m.drum(at, clap(), 0.6)
+        t += beats_each
+    return t
+
+
+def pop_finish(m: Mix, t: float):
+    """Final hit: Am stab, kick + clap, bells, left to ring out."""
+    b = POP_BEAT
+    pad, root, _ = POP_CHORDS["Am"]
+    m.drum(t * b, kick(), 1.0)
+    m.drum(t * b, clap(), 0.6)
+    m.layer(t * b, supersaw(pad, 3 * b), 0.55)
+    m.layer(t * b, sub_bass(root, 2 * b), 0.7)
+    for k, f in enumerate((880.0, 1318.5, 1760.0)):
+        m.layer((t + k * 0.25) * b, bell(f), 0.18)
+
+
+def next_pop_beat(seconds: float) -> float:
+    return float(np.ceil(seconds / POP_BEAT))
+
+
+def jingle_drop(voice: RJVoice, name: str, freq: str, **vox) -> np.ndarray:
+    """Arpeggio intro with a riser under the name -> the drop (beat, pads, bass) under the frequency ->
+    final stab with bells. About 10 s."""
+    v_name = imaging_voice(voice, f"This is {name}.", **vox)
+    v_freq = delay(imaging_voice(voice, f"{freq} FM.", **vox), 0.254, 0.25, 2)  # delay on the beat (8th note)
+    m = Mix(20, POP_MUSIC_GAIN)
+    b = POP_BEAT
+    m.layer(0, bell(880.0), 0.2)
+    m.say(1.0 * b, v_name)
+    drop = max(4.0, next_pop_beat(1.0 * b + len(v_name) / SR + 0.2))
+    pop_bar(m, 0, ["Am"] * int(drop // 2), drums=False, pad_gain=0.0)  # arpeggio + bass only
+    m.layer((drop - 3) * b, riser(3 * b), 0.35)
+    end = pop_bar(m, drop, ["F", "C", "G", "Am", "F", "G"])
+    m.say(drop * b + 0.05, v_freq)
+    pop_finish(m, max(end, next_pop_beat(drop * b + 0.05 + len(v_freq) / SR)))
+    return trim_tail(m.render(), 0.8)
+
+
+def jingle_bounce(voice: RJVoice, name: str, freq: str, tagline: str, **vox) -> np.ndarray:
+    """Straight in on the beat with name and frequency -> a breakdown (pads and bells, no drums) for the
+    tagline -> riser and final stab. About 10 s."""
+    v_id = imaging_voice(voice, f"You're on {name}. {freq} FM.", **vox)
+    v_tag = delay(imaging_voice(voice, tagline, **vox), 0.254, 0.2, 2)
+    m = Mix(20, POP_MUSIC_GAIN)
+    b = POP_BEAT
+    m.say(0.5 * b, v_id)
+    chords = ["Am", "F", "C", "G"]
+    groove_beats = max(8.0, next_pop_beat(0.5 * b + len(v_id) / SR + 0.3) // 2 * 2 + 2)
+    t = pop_bar(m, 0, (chords * 4)[:int(groove_beats // 2)])
+    # Breakdown: soft pads and bells, no drums, under the tagline
+    m.say(t * b + 0.05, v_tag)
+    brk = max(6.0, next_pop_beat(len(v_tag) / SR + 0.3) // 2 * 2)
+    pop_bar(m, t, (["F", "G"] * 4)[:int(brk // 2)], drums=False, arp=False, pad_gain=0.35)
+    for k in range(int(brk)):
+        m.layer((t + k) * b, bell(POP_CHORDS[["F", "G"][int(k // 2) % 2]][2][k % 3] * 2, 1.0), 0.12)
+    m.layer((t + brk - 2) * b, riser(2 * b), 0.35)
+    pop_finish(m, t + brk)
+    return trim_tail(m.render(), 0.8)
+
+
+# ── Quirky pop (Neon): funky, choppy, playful ───────────────────────────────
+
+FUNK_BPM = 124
+FUNK_BEAT = 60 / FUNK_BPM
+FUNK_MUSIC_GAIN = 2.2  # the groove is sparser than the pads: matched to Mike's approved voice-over-music balance
+
+
+def trim(x: np.ndarray, threshold: float = 0.01, pad: float = 0.01) -> np.ndarray:
+    """Cut the silence Kokoro leaves before and after a line."""
+    loud = np.nonzero(np.abs(x) > threshold)[0]
+    if not len(loud):
+        return x
+    p = int(pad * SR)
+    return x[max(0, loud[0] - p):loud[-1] + p]
+
+
+def faded(x: np.ndarray, ms: float = 6) -> np.ndarray:
+    """Short fades at both ends, so a cut-up piece doesn't click."""
+    x = x.copy()
+    n = min(int(ms / 1000 * SR), len(x) // 2)
+    x[:n] *= np.linspace(0, 1, n)
+    x[len(x) - n:] *= np.linspace(1, 0, n)
+    return x
+
+
+def chop(x: np.ndarray, semitones: float) -> np.ndarray:
+    """A vocal chop, pitched like a sampler: faster playback = higher (and shorter), chipmunk style."""
+    ratio = 2 ** (semitones / 12)
+    return faded(np.interp(np.arange(0, len(x) - 1, ratio), np.arange(len(x)), x))
+
+
+def stutter(x: np.ndarray, piece: float = 0.085, times: int = 2) -> np.ndarray:
+    """"O-o-one-oh-one...": repeat the first sliver of a line before playing all of it."""
+    sliver = faded(x[:int(piece * SR)])
+    gap = np.zeros(int(0.02 * SR))
+    return np.concatenate([np.concatenate([sliver, gap]) for _ in range(times)] + [x])
+
+
+def tape_stop(x: np.ndarray, seconds: float = 0.9) -> np.ndarray:
+    """The playback slows to a halt (pitch sliding down), like pulling the plug on a tape deck."""
+    n = int(seconds * SR)
+    speed = np.linspace(1, 0, n) ** 1.3
+    pos = np.cumsum(speed)
+    pos = pos[pos < len(x) - 1]
+    if x.ndim == 1:
+        return np.interp(pos, np.arange(len(x)), x) * np.linspace(1, 0.3, len(pos))
+    return np.stack([np.interp(pos, np.arange(len(x)), x[:, c]) for c in (0, 1)], axis=1) * np.linspace(1, 0.3, len(pos))[:, None]
+
+
+def zap(seconds: float = 0.3) -> np.ndarray:
+    """A laser zap: a tone diving from high to low."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    f = 180 + 2600 * np.exp(-t * 22)
+    x = np.sign(np.sin(2 * np.pi * np.cumsum(f) / SR)) * 0.5 + np.sin(2 * np.pi * np.cumsum(f) / SR) * 0.5
+    return band(x, 100, 6000) * np.exp(-t * 9)
+
+
+def cowbell() -> np.ndarray:
+    n = int(0.25 * SR)
+    t = np.arange(n) / SR
+    x = np.sign(np.sin(2 * np.pi * 587 * t)) + np.sign(np.sin(2 * np.pi * 845 * t))
+    return band(x, 500, 4000) * np.exp(-t * 22) * 0.5
+
+
+def funk_bass(freq: float, seconds: float) -> np.ndarray:
+    """A short, rubbery synth-bass note: square + saw, plucked."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    x = np.sign(np.sin(2 * np.pi * freq * t)) * 0.5 + _saw(freq, n) * 0.5
+    x = band(x, 50, 900 + 1500 * 0.5)
+    return np.tanh(1.8 * x) * np.exp(-t * 7) * _env(n, 0.003, 0.02)
+
+
+def stab(notes, seconds: float = 0.16) -> np.ndarray:
+    """A short, bright synth stab (supersaw, cut off quickly)."""
+    return supersaw(notes, seconds, voices=5, detune=0.009, bright=7500)
+
+
+def funk_bar(m: Mix, t: float, chord: str, hook: bool = True) -> float:
+    """One bar of the groove from beat [t]: syncopated kick, claps on 2 and 4, offbeat hats, a cowbell
+    pickup, octave-jumping bass on the 16ths, and offbeat stabs. Returns the next bar's beat."""
+    b = FUNK_BEAT
+    pad, root, _ = POP_CHORDS[chord]
+    root = root / 2 if root > 100 else root  # keep the bass low
+    for k in (0, 0.75, 2, 2.5):
+        m.drum((t + k) * b, kick(), 1.0)
+    for k in (1, 3):
+        m.drum((t + k) * b, clap(), 0.65)
+    for k in (0.5, 1.5, 2.5, 3.5):
+        m.drum((t + k) * b, hat(), 0.4)
+    m.drum((t + 3.75) * b, cowbell(), 0.5)
+    for k, octave in ((0, 1), (0.75, 2), (1.5, 1), (2, 1), (2.75, 2), (3.5, 1)):
+        m.layer((t + k) * b, funk_bass(root * octave, 0.22), 0.8)
+    if hook:
+        for k in (0.5, 1.75, 2.5):
+            m.layer((t + k) * b, stab(pad), 0.45)
+    return t + 4
+
+
+def funk_ending(m: Mix, t: float):
+    """Big Am stab and a zap, then the whole thing tape-stops."""
+    b = FUNK_BEAT
+    pad, root, _ = POP_CHORDS["Am"]
+    end = np.zeros((int(2.2 * b * SR), 2))
+    hit = supersaw(pad, 2 * b, bright=7000) * 0.6
+    end[:len(hit)] += hit
+    bass = funk_bass(root / 2, 2 * b)
+    end[:len(bass)] += bass[:, None] * 0.8
+    m.layer(t * b, tape_stop(end, 2.2 * b), 1.0)
+    m.drum(t * b, kick(), 1.0)
+    m.drum(t * b, clap(), 0.65)
+    m.layer(t * b, zap(), 0.35)
+
+
+def neon_hook(voice: RJVoice, name: str, **vox) -> list[tuple[float, np.ndarray]]:
+    """The hook: the station name, said once on the beat, as (beat offset, clip). (Chopping it into
+    "Ne... Ne... Neon!" sounded odd in a TTS voice, so it's one natural word; chop() is still here.)"""
+    word = trim(imaging_voice(voice, f"{name}!", **vox))
+    return [(1.0, word)]
+
+
+def jingle_zap(voice: RJVoice, name: str, freq: str, **vox) -> np.ndarray:
+    """Zap -> 'Neon!' hook on the groove -> 'O-o-one-oh-one point five FM' -> hook again ->
+    tape stop. About 10 s."""
+    hook = neon_hook(voice, name, **vox)
+    v_freq = stutter(trim(imaging_voice(voice, f"{freq} FM!", **vox)))
+    m = Mix(20, FUNK_MUSIC_GAIN)
+    b = FUNK_BEAT
+    m.layer(0, zap(), 0.35)
+    t = funk_bar(m, 0, "Am", hook=False)
+    for off, clip in hook:
+        m.say((0.5 + off) * b, clip)
+    m.say(t * b + 0.03, v_freq)
+    bars = max(1, int(np.ceil((len(v_freq) / SR + 0.2) / (4 * b))))
+    for chord in (["F", "C", "G"] * 2)[:bars]:
+        t = funk_bar(m, t, chord)
+    t = funk_bar(m, t, "G")
+    for off, clip in hook:
+        m.say((t - 4 + 1 + off) * b, clip)
+    funk_ending(m, t)
+    return trim_tail(m.render(), 0.5)
+
+
+def jingle_funk(voice: RJVoice, name: str, freq: str, tagline: str, **vox) -> np.ndarray:
+    """Hook first, then 'You're on Neon, one-oh-one point five FM', a cowbell-and-bass break for the
+    tagline, the hook once more, and the tape stop. About 10 s."""
+    hook = neon_hook(voice, name, **vox)
+    v_id = trim(imaging_voice(voice, f"You're on {name}. {freq} FM.", **vox))
+    v_tag = trim(imaging_voice(voice, tagline, **vox))
+    m = Mix(20, FUNK_MUSIC_GAIN)
+    b = FUNK_BEAT
+    for off, clip in hook:
+        m.say(off * b, clip)
+    m.layer(1.5 * b, zap(), 0.3)
+    t = 2.0  # the hook is a pickup into the groove
+    m.say(t * b + 0.03, v_id)
+    bars = max(1, int(np.ceil((len(v_id) / SR + 0.2) / (4 * b))))
+    for chord in (["Am", "F", "C", "G"] * 2)[:bars]:
+        t = funk_bar(m, t, chord)
+    # Break: just bass, cowbell and hats under the tagline
+    m.say(t * b + 0.03, v_tag)
+    for k in range(4):
+        m.drum((t + k + 0.5) * b, hat(), 0.4)
+        m.layer((t + k) * b, funk_bass(55.0 if k % 2 == 0 else 110.0, 0.3), 0.8)
+    m.drum((t + 3) * b, cowbell(), 0.5)
+    m.drum((t + 3.5) * b, cowbell(), 0.5)
+    t += 4
+    for off, clip in hook:
+        m.say((t - 1.5 + off) * b, clip)
+    funk_ending(m, t + 0.5)
+    return trim_tail(m.render(), 0.5)
+
+
+# The jingles picked for air (user): `--use` writes only these to audio/jingles/.
+ON_AIR = {"rock": ("slam", "chug"), "pop": ("zap", "bounce")}
+
+
 def main() -> None:
     sys.stdout.reconfigure(line_buffering=True)
     host = hosts.get(sys.argv[sys.argv.index("--host") + 1] if "--host" in sys.argv else None)
     s = host.station
-    # Imaging voice: the host's voice, deeper and slower than on air.
-    voice = RJVoice(host.voice, host.voice_speed * 0.92, host.voice_pitch * 0.92)
+    if host.key == "pop":
+        # Roxy: a touch slower, barely deeper, gentle low end (her voice doesn't need Mike's chest).
+        voice = RJVoice(host.voice, host.voice_speed * 0.95, host.voice_pitch * 0.98)
+        vox = {"bass": 0.4, "bass_hz": 260}
+    else:
+        # Imaging voice: the host's voice, deeper and slower than on air.
+        voice = RJVoice(host.voice, host.voice_speed * 0.92, host.voice_pitch * 0.92)
+        vox = {}
     out = "audio/jingles" if "--use" in sys.argv else "samples/jingles"
     os.makedirs(out, exist_ok=True)
     slug = s.name.lower().replace(" ", "_")
-    for label, audio in [
-        ("slam", jingle_slam(voice, s.name, s.frequency_spoken)),
-        ("chug", jingle_chug(voice, s.name, s.frequency_spoken, s.taglines[0])),
-    ]:
+    if host.key == "pop":
+        jingles = [
+            ("drop", lambda: jingle_drop(voice, s.name, s.frequency_spoken, **vox)),
+            ("bounce", lambda: jingle_bounce(voice, s.name, s.frequency_spoken, s.taglines[0], **vox)),
+            ("zap", lambda: jingle_zap(voice, s.name, s.frequency_spoken, **vox)),
+            ("funk", lambda: jingle_funk(voice, s.name, s.frequency_spoken, s.taglines[0], **vox)),
+        ]
+    else:
+        jingles = [
+            ("slam", lambda: jingle_slam(voice, s.name, s.frequency_spoken)),
+            ("chug", lambda: jingle_chug(voice, s.name, s.frequency_spoken, s.taglines[0])),
+        ]
+    if "--use" in sys.argv:  # only the ones picked for air
+        jingles = [(label, make) for label, make in jingles if label in ON_AIR[host.key]]
+    for label, make in jingles:
+        audio = make()
         path = f"{out}/{slug}_{label}.wav"
         sf.write(path, audio, SR)
         print(f"{path}  ({len(audio) / SR:.1f}s)")

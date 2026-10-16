@@ -415,6 +415,15 @@ Secrets go in a local `.env` file that is **never committed**.
     - **Not a pace problem:** I measured the voices at speed 1.0: Michael 2.79 and Isabella 3.30 words/s. At the speeds in use, Mike speaks about 3.35 and Roxy about 3.56 words/s, so Roxy is the faster talker, and per-host pace in the prompt wouldn't help.
     - **Cause:** Sonnet ignoring "never longer than the moment" on a very short moment. It happened on 1 of about 39 logged drop-ins (none in about 36 earlier ones on Opus).
     - **Options considered but not taken (judged too harsh or unnecessary):** a word budget, skipping a drop-in when it overruns, a shorter settle-in pause for long lines, and Opus just for drop-ins.
+- **Neon jingles (Roxy):** four synthesized pop jingles, two on air:
+  - **On air:** *zap* and *bounce*, at the same rate as Midnight Amp's (1 in 2 station IDs).
+    - **zap:** quirky and funky. 124 BPM octave-jumping synth bass, syncopated kick, claps, cowbell, offbeat supersaw stabs, a laser zap, a one-word "Neon!" hook, a stutter ("o-o-one-oh-one point five FM!") and a tape-stop ending.
+    - **bounce:** 118 BPM supersaw pads (Am–F–C–G), sub bass, arpeggio and four-on-the-floor drums with the name and frequency, then a drumless breakdown for the tagline, a riser and a final stab.
+  - **Not picked:** *drop* and *funk*. `ON_AIR` in `jingle.py` records the picks, and `--use` writes only those.
+  - **Style:** inspired by the feel of GTA V's Non-Stop-Pop jingle that the user shared (quirky and beaty), but original: no melody or hook copied.
+  - **Feedback during tuning:** the chopped, pitched "Ne… Ne… Neon!" vocal hook sounded odd in a TTS voice, so it became a single natural "Neon!".
+  - **Roxy's imaging voice:** speed ×0.95, pitch ×0.98, light low end (+0.4 below 260 Hz). Mike's stays ×0.92 / ×0.92 with +6 dB below 220 Hz.
+  - **Balance:** by measurement, voice-over-music level matched to Mike's approved jingles (about 10–12 dB). Pop pads got ×1.5 and the funk groove ×2.2.
 
 ## 8. Learning notes (AI/ML voice)
 
