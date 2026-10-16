@@ -463,6 +463,18 @@ Secrets go in a local `.env` file that is **never committed**.
   - **Phone:** sherpa-onnx's `kokoro-int8-multi-lang-v1_0` (`model.int8.onnx`, 114 MB). Its `voices.bin` and `tokens.txt` are byte-identical to the current model's, so speaker numbers are unchanged. Pushed next to `model.onnx` (nothing replaced).
     - **New setting:** "Lighter voice model" (on by default). RJVoice loads `model.int8.onnx` when the setting is on and the file exists, and reloads if the setting changes (freeing the old model first).
     - **Logging:** every clip now logs "voiced Xs in Ys (Z× real time, model)", to measure the speedup against fp32's ~2.2×.
+- **int8 on the phone: slower, switched off (user):**
+  - **Live readings:** 9.0s took 23.8s (2.6×), 24.2s took 100.1s (4.1×) and 7.0s took 23.6s (3.4×), against about 2.2× for fp32. The phone's CPU apparently lacks fast int8 instructions.
+  - **Cost:** a talk break wasn't ready before the song ended, so it was dropped (the song went straight into the next).
+  - **Decision:** the user turned "Lighter voice model" off. fp32 stays, `model.int8.onnx` stays on the phone, and the setting is kept for later experiments.
+  - **Lesson:** quantization saves memory, but it only saves time if the chip has fast int8 maths (ARM dot-product / i8mm). Measure on the real device.
+  - **Push gotcha:** the first `adb push` silently went nowhere, because Git Bash rewrote `/sdcard/...` into a Windows path. Always use `MSYS_NO_PATHCONV=1`.
+- **Seen in the same session:**
+  - **New Sonnet drop-in leak:** "...songs like this.moment_start_seconds_placeholder". `clean()` now also removes words containing underscores (PC + phone). Built, not yet installed.
+  - **Mike's first live jingle (chug):** handover fine. The app's safety "play" afterwards got a harmless 403 "Restriction violated", because the song was already playing (Spotify's state lagged).
+- **Cloud / Play Store discussion:**
+  - **Spotify is the blocker for a public app:** development mode caps an app at 25 users, extended access is now for organisations, and the developer policy (as I recall it) forbids overlapping or mixing Spotify audio with other audio. Spotify ships its own "DJ" instead.
+  - **For personal use:** cloud TTS isn't needed. If phone lag gets worse, options are low-priority voicing threads, or the PC as the voice server.
 
 ## 8. Learning notes (AI/ML voice)
 
