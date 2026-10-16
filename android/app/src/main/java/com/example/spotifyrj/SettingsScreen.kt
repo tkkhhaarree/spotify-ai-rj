@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.spotifyrj.rj.Host
+import com.example.spotifyrj.rj.Hosts
 import com.example.spotifyrj.rj.RJSettings
 import com.example.spotifyrj.rj.RJVoice
 import com.example.spotifyrj.rj.Station
@@ -52,8 +54,24 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
 
+        Section("Host")
+        var host by remember(generation) { mutableStateOf(settings.host) }
+        Hosts.ALL.forEach { h ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = host == h.key, onClick = {
+                    host = h.key
+                    settings.host = h.key
+                })
+                Text("${h.rjName}, ${h.station.name} ${h.station.frequency}")
+            }
+        }
+        Text(
+            "Takes effect the next time you start the RJ. Each host has their own voice speed.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
         Section("Voice")
-        key(generation) {
+        key(generation, host) {
             SliderSetting(
                 label = "RJ voice volume", unit = "dB boost", initial = settings.voiceBoostDb,
                 range = 0f..15f, step = 1f, decimals = 0,
@@ -77,7 +95,8 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
                     scope.launch {
                         try {
                             testStatus = "Voicing a test line (waits if the show is busy)..."
-                            val audio = voice.synth(TEST_LINE, speed = settings.voiceSpeed)
+                            val h = settings.currentHost
+                            val audio = voice.synth(testLine(h), h, speed = settings.voiceSpeed)
                             testStatus = "Playing..."
                             voice.play(audio, boostDb = settings.voiceBoostDb)
                             testStatus = ""
@@ -258,5 +277,5 @@ private fun ModelPicker(settings: RJSettings) {
     }
 }
 
-private const val TEST_LINE =
-    "This is RJ Mike, checking the levels. If you can hear me clearly over the music, we're in business."
+private fun testLine(host: Host) =
+    "This is ${host.rjName}, checking the levels. If you can hear me clearly over the music, we're in business."

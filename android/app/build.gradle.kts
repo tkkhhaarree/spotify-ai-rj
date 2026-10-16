@@ -32,7 +32,12 @@ android {
         // Personal build only: the API key is compiled into the app, so don't share the APK.
         buildConfigField("String", "ANTHROPIC_API_KEY", "\"${env("ANTHROPIC_API_KEY")}\"")
         buildConfigField("String", "RJ_MODEL", "\"${env("RJ_MODEL", "claude-opus-5-5")}\"")
-        buildConfigField("float", "RJ_VOICE_SPEED", "${env("RJ_ROCK_VOICE_SPEED", "1.2")}f")
+        // Hosts: which one starts selected, and each one's voice speed (Settings default) and pitch.
+        buildConfigField("String", "RJ_HOST", "\"${env("RJ_HOST", "rock")}\"")
+        buildConfigField("float", "RJ_ROCK_VOICE_SPEED", "${env("RJ_ROCK_VOICE_SPEED", "1.2")}f")
+        buildConfigField("float", "RJ_ROCK_VOICE_PITCH", "${env("RJ_ROCK_VOICE_PITCH", "1.0")}f")
+        buildConfigField("float", "RJ_POP_VOICE_SPEED", "${env("RJ_POP_VOICE_SPEED", "1.08")}f")
+        buildConfigField("float", "RJ_POP_VOICE_PITCH", "${env("RJ_POP_VOICE_PITCH", "1.04")}f")
         // Normal-link transition timing, shared with phase3.py (defaults for the Settings screen).
         buildConfigField("float", "RJ_TALK_OVER_SECONDS", "${env("RJ_TALK_OVER_SECONDS", "11")}f")
         buildConfigField("float", "RJ_OVERLAP_SECONDS", "${env("RJ_OVERLAP_SECONDS", "5")}f")

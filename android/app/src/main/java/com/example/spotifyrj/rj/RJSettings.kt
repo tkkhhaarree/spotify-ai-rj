@@ -18,8 +18,21 @@ class RJSettings(context: Context, file: String = "rj_settings") {
     /** Extra loudness for the RJ, in dB, applied with Android's LoudnessEnhancer (compress + boost). */
     var voiceBoostDb: Float by FloatPref("voice_boost_db", 8f)
 
-    /** Kokoro speaking speed (1.0 = normal). */
-    var voiceSpeed: Float by FloatPref("voice_speed", BuildConfig.RJ_VOICE_SPEED)
+    /** Which RJ hosts the show ([Hosts]): "rock" (RJ Mike) or "pop" (Roxy). Applies from the next show. */
+    var host: String
+        get() = prefs.getString("host", BuildConfig.RJ_HOST) ?: BuildConfig.RJ_HOST
+        set(value) = prefs.edit().putString("host", value).apply()
+
+    val currentHost: Host get() = Hosts.get(host)
+
+    /** Kokoro speaking speed for the selected host (1.0 = normal); each host keeps its own. */
+    var voiceSpeed: Float
+        get() = voiceSpeedFor(currentHost)
+        set(value) = prefs.edit().putFloat("voice_speed_$host", value).apply()
+
+    fun voiceSpeedFor(h: Host): Float =
+        // "voice_speed" is the setting from before there were two hosts (always Mike's).
+        prefs.getFloat("voice_speed_${h.key}", if (h == Hosts.ROCK) prefs.getFloat("voice_speed", h.defaultSpeed) else h.defaultSpeed)
 
     /**
      * Normal links (talk breaks where the next song starts singing straight away, so there's no

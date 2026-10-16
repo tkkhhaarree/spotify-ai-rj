@@ -121,7 +121,7 @@ class RJService : Service() {
         )
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("RJ Mike is on air")
+            .setContentTitle("${onAir?.host?.rjName ?: RJ.settings(this).currentHost.rjName} is on air")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(openApp)

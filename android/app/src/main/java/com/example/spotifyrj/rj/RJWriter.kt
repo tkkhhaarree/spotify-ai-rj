@@ -17,9 +17,12 @@ import java.time.LocalDateTime
 
 /**
  * Decides what the RJ is asked to say, and asks Claude. Kotlin port of rj/writer.py; all prompt
- * text lives in [Prompts]. [model] is read for each request (the Settings choice).
+ * text lives in [Prompts]. [model] is read for each request (the Settings choice); the host is set
+ * per show ([startShow]).
  */
 class RJWriter(private val model: () -> String) {
+    @Volatile var host: Host = Hosts.ROCK
+        private set
     private val client: AnthropicClient = AnthropicOkHttpClient.builder()
         .apiKey(BuildConfig.ANTHROPIC_API_KEY)
         .build()
@@ -27,6 +30,18 @@ class RJWriter(private val model: () -> String) {
     private var linesSaid = 0 // everything he's asked to say counts: switchovers and drop-ins
     private var stationIdsGiven = 0
     private var taglinesUsed = 0
+
+    /** A show is starting with [host]. A different host starts with a clean memory (not the other RJ's lines). */
+    @Synchronized
+    fun startShow(host: Host) {
+        if (host != this.host) {
+            history.clear()
+            linesSaid = 0
+            stationIdsGiven = 0
+            taglinesUsed = 0
+        }
+        this.host = host
+    }
 
     /** Claude's answer to a drop-in request (see [Prompts.DROP_IN_SCHEMA]). */
     data class DropInPick(
@@ -52,14 +67,19 @@ class RJWriter(private val model: () -> String) {
         if (linesSaid % Station.STATION_ID_EVERY != 1) return Prompts.STATION_ID_NONE
         val useTagline = stationIdsGiven % Station.TAGLINE_EVERY == 0
         stationIdsGiven++
-        if (!useTagline) return Prompts.STATION_ID_PLAIN
-        return Prompts.stationIdTagline(Station.TAGLINES[taglinesUsed++ % Station.TAGLINES.size])
+        val station = host.station
+        if (!useTagline) return Prompts.stationIdPlain(station)
+        return Prompts.stationIdTagline(station.taglines[taglinesUsed++ % station.taglines.size])
     }
 
-    /** Time and station instructions for the next thing he says (and count it). */
+    /** Time, station and pet-name instructions for the next thing the RJ says (and count it). */
     @Synchronized
     private fun shared(): List<String> {
-        val parts = listOf(timeInstruction(), stationIdInstruction())
+        val parts = mutableListOf(timeInstruction(), stationIdInstruction())
+        // Left to themselves, chatty hosts use a pet name in every line; we allow one now and then.
+        if (host.petNameEvery > 0) {
+            parts += if (linesSaid % host.petNameEvery == 0) Prompts.PET_NAME_OK else Prompts.PET_NAME_NONE
+        }
         linesSaid++
         return parts
     }
@@ -77,7 +97,7 @@ class RJWriter(private val model: () -> String) {
         val params = MessageCreateParams.builder()
             .model(model())
             .maxTokens(maxTokens)
-            .system(Prompts.PERSONA)
+            .system(Prompts.persona(host))
             .outputConfig(outputConfig)
             .addBeta("server-side-fallback-2026-07-01")
             .fallbacksDefault()

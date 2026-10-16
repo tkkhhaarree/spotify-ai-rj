@@ -60,25 +60,47 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
         )
     }
 
-    /** Renders the whole line to audio before it's played, so playback never stalls. */
-    suspend fun synth(text: String, speed: Float = settings.voiceSpeed): GeneratedAudio = lock.withLock {
+    /**
+     * Renders the whole line to audio before it's played, so playback never stalls. In [host]'s voice
+     * (speaker and pitch) at [speed].
+     *
+     * Pitch, as on the PC: Kokoro has no pitch control, so we resample. Squeezing the waveform by
+     * [Host.pitch] raises the pitch and speeds it up, so Kokoro speaks slower by the same factor first.
+     */
+    suspend fun synth(text: String, host: Host, speed: Float = settings.voiceSpeedFor(host)): GeneratedAudio = lock.withLock {
         loadLocked()
         withContext(Dispatchers.Default) {
-            val audio = tts!!.generate(text, sid = SPEAKER_MICHAEL, speed = speed)
-            GeneratedAudio(normalize(audio.samples), audio.sampleRate)
+            val kokoroSpeed = (speed / host.pitch).coerceIn(0.5f, 2.0f)
+            val audio = tts!!.generate(text, sid = host.speaker, speed = kokoroSpeed)
+            val samples = if (host.pitch == 1f) audio.samples else resample(audio.samples, host.pitch)
+            GeneratedAudio(normalize(samples), audio.sampleRate)
+        }
+    }
+
+    /** Linear-interpolation resample to 1/[pitch] of the length (pitch > 1 = higher and shorter). */
+    private fun resample(samples: FloatArray, pitch: Float): FloatArray {
+        val n = (samples.size / pitch).toInt()
+        if (n < 2 || samples.size < 2) return samples
+        val step = (samples.size - 1).toDouble() / (n - 1)
+        return FloatArray(n) { i ->
+            val pos = i * step
+            val j = pos.toInt().coerceAtMost(samples.size - 2)
+            val frac = (pos - j).toFloat()
+            samples[j] + (samples[j + 1] - samples[j]) * frac
         }
     }
 
     /**
      * Like [synth], but kept on the phone, so a line that never changes (a station ident) is
-     * only voiced once, ever. The file name covers the text and the speed, so changing the voice
-     * speed in Settings voices it again.
+     * only voiced once, ever. The file name covers the text, the host's voice and the speed, so
+     * changing the voice speed in Settings voices it again.
      */
-    suspend fun synthCached(text: String): GeneratedAudio {
-        val key = "%08x".format("$text|${settings.voiceSpeed}".hashCode())
+    suspend fun synthCached(text: String, host: Host): GeneratedAudio {
+        val speed = settings.voiceSpeedFor(host)
+        val key = "%08x".format("$text|${host.speaker}|${host.pitch}|$speed".hashCode())
         val file = File(cacheDir, "$key.pcm")
         withContext(Dispatchers.IO) { runCatching { readClip(file) }.getOrNull() }?.let { return it }
-        val audio = synth(text)
+        val audio = synth(text, host, speed)
         withContext(Dispatchers.IO) { runCatching { writeClip(file, audio) } }
         return audio
     }
@@ -209,7 +231,6 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
     }
 
     companion object {
-        const val SPEAKER_MICHAEL = 16 // am_michael in kokoro-multi-lang-v1_0
         // The Dimensity 810 has 2 fast cores + 6 slow ones; on-device tests showed 2/4/6 threads
         // run at the same speed (~2.2x real time), so 2 leaves the other cores free.
         const val NUM_THREADS = 2

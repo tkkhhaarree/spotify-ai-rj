@@ -34,7 +34,8 @@ class Host:
     model: str  # Claude model that writes this host's lines
     station: Station
     # Pet names for the listener ("babe", "darling"...): allowed on one line in this many (0 = not
-    # managed). Left to themselves, chatty hosts use one in every line.
+    # managed), and even then only if it really adds something. Left to themselves, chatty hosts use
+    # one in every line.
     pet_name_every: int = 0
 
 
@@ -53,7 +54,7 @@ def _idents(name: str, spoken: str, t: tuple[str, ...], lines: list[str]) -> tup
 
 
 _ROCK_TAGLINES = ("Loud after dark.", "The amps stay warm all night.", "Rock 'n' roll, after hours.")
-_POP_TAGLINES = ("After-hours pop.", "The night's still young, babe.", "Pop for the after party.")
+_POP_TAGLINES = ("After-hours pop.", "The night's still young.", "Pop for the after party.")
 
 HOSTS = {
     # Voice, speed, pitch and model come from .env (RJ_ROCK_* / RJ_POP_*, RJ_MODEL); the values here are defaults.
@@ -101,13 +102,13 @@ HOSTS = {
             idents=_idents("Neon", "one-oh-one point five", _POP_TAGLINES, [
                 "You're tuned in to {name}, {freq}. {t0}",
                 "It's Roxy, and you're on {name}, {freq}. {t1}",
-                "Stay right there, gorgeous. This is {name}, {freq}.",
+                "Stay right there. This is {name}, {freq}.",
                 "{name}, {freq}. {t2} Don't you dare touch that dial.",
                 "Still up? Good. Me too. You're on {name}, {freq}.",
                 "This is {name}, {freq}, keeping your night sparkly, one song at a time.",
             ]),
         ),
-        pet_name_every=2,
+        pet_name_every=6,  # kept rare on purpose (user): one line in 6 at most
     ),
 }
 

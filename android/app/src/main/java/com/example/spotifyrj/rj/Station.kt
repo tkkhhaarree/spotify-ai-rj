@@ -1,20 +1,11 @@
 package com.example.spotifyrj.rj
 
 /**
- * The fictional radio station the RJ hosts, and how often he brings it up.
- * Developer-side choices on purpose (not on the Settings screen). Mirrors rj/station.py.
+ * How often an RJ brings up the station, and the format clock. Shared by every host; each host's
+ * own station (name, frequency, taglines, idents) is in [Hosts]. Developer-side choices on purpose
+ * (not on the Settings screen). Mirrors rj/station.py.
  */
 object Station {
-    const val NAME = "Midnight Amp"
-    const val FREQUENCY = "98.8 FM"
-    const val FREQUENCY_SPOKEN = "ninety-eight point eight" // how the voice should say it
-    const val FORMAT = "classic rock and rock 'n' roll from the 70s, 80s and 90s"
-    val TAGLINES = listOf(
-        "Loud after dark.",
-        "The amps stay warm all night.",
-        "Rock 'n' roll, after hours.",
-    )
-
     /** Mention the station on about one line in this many. */
     const val STATION_ID_EVERY = 3
 
@@ -35,17 +26,4 @@ object Station {
         Moment.DROP_IN to 3, // RJ talks over a closing hook (falls back to a talk break if there's no good spot)
     )
 
-    /**
-     * Station idents, voiced once and kept on the phone (see [RJVoice.synthCached]), then rotated.
-     * Each is a short "you're listening to" style line plus the name, frequency and (usually) a
-     * tagline: about 4-6 seconds spoken.
-     */
-    val IDENTS = listOf(
-        "You're tuned in to $NAME, $FREQUENCY_SPOKEN. ${TAGLINES[0]}",
-        "You're listening to $NAME, $FREQUENCY_SPOKEN FM. ${TAGLINES[1]}",
-        "Stay right where you are. This is $NAME, $FREQUENCY_SPOKEN.",
-        "$NAME, $FREQUENCY_SPOKEN. ${TAGLINES[2]} Keep it right here.",
-        "Still with us? Good. You're on $NAME, $FREQUENCY_SPOKEN. ${TAGLINES[0]}",
-        "It's Mike, and you're on $NAME, $FREQUENCY_SPOKEN, keeping the night loud, one song at a time.",
-    )
 }

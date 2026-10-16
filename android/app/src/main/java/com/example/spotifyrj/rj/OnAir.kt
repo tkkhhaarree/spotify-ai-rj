@@ -54,6 +54,9 @@ class OnAir(
     private val lyrics: Lyrics,
     private val status: (String) -> Unit,
 ) {
+    /** Who's hosting this show: picked in Settings, fixed until the show stops (their idents are voiced at the start). */
+    val host: Host = settings.currentHost
+
     // Read fresh from Settings each time, so changes apply to the next moment.
     private val talkOverS get() = settings.talkOverSeconds.toDouble()
     private val overlapSettingMs get() = (settings.overlapSeconds * 1000).toLong()
@@ -112,6 +115,8 @@ class OnAir(
     }
 
     suspend fun run() = supervisorScope {
+        writer.startShow(host)
+        log("${host.rjName} on ${host.station.name} ${host.station.frequency}")
         status("Loading voice...")
         voice.load()
         val idents = async { voiceIdents() }
@@ -325,9 +330,9 @@ class OnAir(
     /** Voices the station idents, or loads them from the phone (voiced once, ever). */
     private suspend fun voiceIdents(): List<Pair<String, GeneratedAudio>> {
         val t0 = SystemClock.elapsedRealtime()
-        val ready = Station.IDENTS.mapNotNull { text ->
+        val ready = host.station.idents.mapNotNull { text ->
             try {
-                text to voice.synthCached(text)
+                text to voice.synthCached(text, host)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -335,7 +340,7 @@ class OnAir(
                 null
             }
         }
-        log("station idents ready: ${ready.size} of ${Station.IDENTS.size} (${secs((SystemClock.elapsedRealtime() - t0) / 1000.0)})")
+        log("station idents ready: ${ready.size} of ${host.station.idents.size} (${secs((SystemClock.elapsedRealtime() - t0) / 1000.0)})")
         return ready
     }
 
@@ -360,7 +365,7 @@ class OnAir(
             if (!pick.dropIn || pick.line.isEmpty()) {
                 DropInResult(null, pick.reason.ifEmpty { "nothing to say" })
             } else {
-                val audio = voice.synth(pick.line)
+                val audio = voice.synth(pick.line, host)
                 val speechS = audio.samples.size.toDouble() / audio.sampleRate
                 val (startS, note) = RJWriter.fitDropIn(pick, speechS)
                 if (startS + speechS > durationS - END_MARGIN_S) {
@@ -391,7 +396,7 @@ class OnAir(
             if (vocals != null && vocals >= MIN_INTRO_S) {
                 val intro = minOf(vocals, MAX_INTRO_S)
                 val line = writer.writeLink(track, upcoming, introS = intro, totalS = TALK_OVER_A_S + intro)
-                val audio = voice.synth(line)
+                val audio = voice.synth(line, host)
                 val speechS = audio.samples.size.toDouble() / audio.sampleRate
                 // Start so he finishes `intro` seconds after this song ends: song B starts by itself at
                 // the end of song A, and its vocals come in just as he stops.
@@ -403,7 +408,7 @@ class OnAir(
                 )
             } else {
                 val line = writer.writeLink(track, upcoming)
-                val audio = voice.synth(line)
+                val audio = voice.synth(line, host)
                 Switch(
                     nextId = upcoming.id, line = line, audio = audio,
                     speechS = audio.samples.size.toDouble() / audio.sampleRate,
