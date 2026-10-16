@@ -20,8 +20,10 @@ def _describe(track: dict) -> str:
 def _clean(line: str) -> str:
     """What the voice should read: no stray quote marks, braces or brackets wrapped around (or left
     dangling on) the line, and no HTML-ish tags. (Sonnet once left a JSON "}" at the end of a drop-in
-    line, and once a "</br>".)"""
-    line = re.sub(r"\s+", " ", re.sub(r"</?[A-Za-z][^>]*>", " ", line))
+    line, once a "</br>", and once "moment_start_seconds_placeholder".)"""
+    line = re.sub(r"</?[A-Za-z][^>]*>", " ", line)
+    line = re.sub(r"[A-Za-z0-9]*_[A-Za-z0-9_]*", " ", line)  # leaked field names (spoken English has no underscores)
+    line = re.sub(r"\s+", " ", line)
     return line.strip().strip('"“”{}[]').strip()
 
 

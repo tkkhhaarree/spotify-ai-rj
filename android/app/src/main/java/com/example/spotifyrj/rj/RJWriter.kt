@@ -189,9 +189,12 @@ class RJWriter(private val model: () -> String) {
 
         /**
          * What the voice should read: no stray quote marks, braces or brackets wrapped around (or left
-         * dangling on) the line, and no HTML-ish tags (Sonnet once ended a drop-in line with "</br>").
+         * dangling on) the line, no HTML-ish tags (Sonnet once ended a drop-in line with "</br>"), and no
+         * leaked field names ("moment_start_seconds_placeholder").
          */
-        fun clean(line: String) = line.replace(Regex("</?[A-Za-z][^>]*>"), " ").replace(Regex("\\s+"), " ")
+        fun clean(line: String) = line.replace(Regex("</?[A-Za-z][^>]*>"), " ")
+            .replace(Regex("[A-Za-z0-9]*_[A-Za-z0-9_]*"), " ") // leaked field names (spoken English has no underscores)
+            .replace(Regex("\\s+"), " ")
             .trim().trim('"', '“', '”', '{', '}', '[', ']').trim()
 
         /** Midnight to 5 a.m. is still "late night", not "morning" (otherwise: "before coffee" jokes at 12:30 a.m.). */
