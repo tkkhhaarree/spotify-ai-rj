@@ -90,7 +90,7 @@ class RJWriter(private val model: () -> String) {
 
     @Synchronized
     private fun recentLines(): List<String> =
-        if (history.isEmpty()) emptyList() else listOf(Prompts.recentLines(history.takeLast(3)))
+        if (history.isEmpty()) emptyList() else listOf(Prompts.recentLines(history.takeLast(RECENT_LINES)))
 
     @Synchronized
     private fun remember(line: String) {
@@ -294,6 +294,9 @@ class RJWriter(private val model: () -> String) {
             Moment.STRAIGHT to "straight", Moment.STATION_ID to "station_id",
             Moment.TALK_BREAK to "talk_break", Moment.DROP_IN to "drop_in",
         )
+
+        /** How many of the RJ's recent lines he sees, so he doesn't repeat jokes (3 was too few). */
+        const val RECENT_LINES = 10
 
         /** Let the moment play at least this long before the RJ comes in. */
         const val SETTLE_IN_S = 2.5

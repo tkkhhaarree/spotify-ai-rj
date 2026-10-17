@@ -86,6 +86,11 @@ def fit_drop_in(plan: dict, speech_s: float) -> tuple[float, str]:
     return start, "; ".join(notes)
 
 
+# How many of the RJ's recent lines he sees, so he doesn't repeat jokes (3 was too few: a
+# favourite joke came back a few songs later).
+RECENT_LINES = 10
+
+
 class RJWriter:
     def __init__(self, host: Host | None = None) -> None:
         self.host = host or hosts.get()
@@ -135,7 +140,7 @@ class RJWriter:
     def _recent_lines(self) -> list[str]:
         if not self.history:
             return []
-        return [prompts.RECENT_LINES.format(lines="\n".join(f"- {line}" for line in self.history[-3:]))]
+        return [prompts.RECENT_LINES.format(lines="\n".join(f"- {line}" for line in self.history[-RECENT_LINES:]))]
 
     def _ask(self, parts: list[str], output_config: dict, max_tokens: int):
         return self.client.beta.messages.create(

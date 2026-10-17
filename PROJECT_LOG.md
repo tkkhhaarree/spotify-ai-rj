@@ -538,6 +538,10 @@ Secrets go in a local `.env` file that is **never committed**.
   - **Skip:** a "Skip" action in the RJ notification and a "Skip RJ" button on the main screen (`RJ.requestSkip()`, honoured within 10s). It stops any talk break, ident, jingle, bulletin or drop-in and goes on to the next song. `Playing.stop()` now ends the clip's clock too.
   - **Settings:** "News bulletins" on/off (default on) and "Weather city" (default "Beverly Hills, California").
   - **Debug:** `adb shell am broadcast -a com.example.spotifyrj.TEST_NEWS` makes the next song's ending a bulletin.
+- **First phone bulletin test:**
+  - **Preparation worked:** a 61s Neon News bulletin with 3 stories and Pune weather (the user's city setting) was prepared in 136s during the song before its slot.
+  - **Lost to a restart:** the show was stopped and started before the bulletin aired, which dropped it. The user chose to keep it simple: no persistence across restarts, and no change to the debug trigger.
+  - **Repeated joke:** Roxy's "I'll weep… I've got snacks" plea came back three times in a day, because the writer only showed her last 3 lines. Now `RECENT_LINES = 10` (PC + phone).
 
 ## 8. Learning notes (AI/ML voice)
 
