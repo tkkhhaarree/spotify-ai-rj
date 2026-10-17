@@ -480,6 +480,11 @@ Secrets go in a local `.env` file that is **never committed**.
   - **Air time:** the writer now gets `on_air_in_s` (talk breaks: song end − now − the planned talk-over; drop-ins: the middle of the allowed window − current progress) and builds the time instruction for the moment the line airs.
   - **Rounding in code:** Claude's own rounding was wrong ("gone half five" at 5:23), so `spoken_time()` / `spokenTime()` (PC + phone) rounds to the nearest quarter with radio wording: "coming up to half past five", "just gone eleven", "quarter to nine", "midnight". The prompt says to use that wording and never be more exact.
   - **Check:** preview at 17:25 gave "It's coming up on half past five on a Saturday". Installed on the phone.
+- **Experiment: an LLM "program director" picks each handover (`simulate_director.py`, dry run on the 20-song Midnight Amp test playlist, Sonnet, low effort, ~2s per decision):**
+  - **Inputs:** both songs, the current song's ending lyrics (`ending_excerpt`), the next song's intro length (`first_vocal`) and the last 6 decisions. It has its own system prompt (`DIRECTOR_SYSTEM`), not the host persona, and answers JSON {choice, reason}.
+  - **Free choice:** good judgement (talk breaks on long intros like Rebel Yell 24s and Baba O'Riley 65s, drop-ins on chants like "Hey ho, let's go"), but it talked on **18 of 19** handovers (0 straight, 1 station ID, 58% talk breaks) despite "talk on roughly half". It also ran 3 in a row and one reason contradicted its choice.
+  - **Hybrid (`--bag`):** the format clock's round of 10 sets the mix, and the director only picks *which* song gets *what* (the choice enum is limited to what's left in the round). Mix: 16% / 21% / 32% / 32% against the clock's 20 / 20 / 30 / 30, longest run 2. Placements are sensible: drop-ins on chants, talk breaks on long intros, station IDs at era jumps, straight where songs flow ("November Rain → Nothing Compares 2 U").
+    - **Weakness:** at the end of a round it's forced ("only straight and station ID remain"), so Baba O'Riley → November Rain (74s intro) got a station ID in place of a talk break.
 
 ## 8. Learning notes (AI/ML voice)
 

@@ -148,6 +148,47 @@ class RJWriter:
             messages=[{"role": "user", "content": "\n\n".join(parts)}],
         )
 
+    # ── Program director (experiment) ────────────────────────────────────────
+
+    def choose_moment(self, current: dict, upcoming: dict, lyrics_excerpt: str | None, intro_s: float | None,
+                      intro_known: bool, history: list[str], bag: dict[str, int] | None = None) -> dict:
+        """Ask Claude, as the station's program director, what this handover gets:
+        {"choice": "straight" | "station_id" | "talk_break" | "drop_in", "reason": ...}."""
+        s = self.host.station
+        system = prompts.DIRECTOR_SYSTEM.format(station=s.name, frequency=s.frequency, format=s.format,
+                                               rj_name=self.host.rj_name)
+        duration = current["duration_ms"] / 1000
+        parts = [prompts.DIRECTOR_CURRENT.format(current=_describe(current), duration=duration)]
+        parts.append(prompts.DIRECTOR_LYRICS.format(excerpt=lyrics_excerpt) if lyrics_excerpt else prompts.DIRECTOR_NO_LYRICS)
+        if not intro_known:
+            intro = prompts.DIRECTOR_INTRO_UNKNOWN
+        elif intro_s is None or intro_s < 1.5:
+            intro = prompts.DIRECTOR_INTRO_NONE
+        else:
+            intro = prompts.DIRECTOR_INTRO.format(intro=intro_s)
+        parts.append(prompts.DIRECTOR_NEXT.format(upcoming=_describe(upcoming), intro=intro))
+        parts.append(prompts.DIRECTOR_HISTORY.format(history="\n".join(history)) if history else prompts.DIRECTOR_HISTORY_NONE)
+        schema = prompts.DIRECTOR_SCHEMA
+        if bag is not None:  # hybrid: only what's left in this round of the format clock
+            left = {k: v for k, v in bag.items() if v > 0}
+            counts = ", ".join(f"{v} {k.replace('_', ' ')}" for k, v in left.items())
+            parts.append(prompts.DIRECTOR_BAG.format(left=sum(left.values()), total=sum(station.FORMAT_MIX.values()),
+                                                     counts=counts))
+            schema = {**schema, "properties": {**schema["properties"],
+                                               "choice": {"type": "string", "enum": list(left)}}}
+        parts.append(prompts.DIRECTOR_DECIDE)
+        response = self.client.beta.messages.create(
+            model=self.model,
+            max_tokens=2000,
+            system=system,
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+            messages=[{"role": "user", "content": "\n\n".join(parts)}],
+        )
+        text = "".join(b.text for b in response.content if b.type == "text")
+        return json.loads(text)
+
     # ── Mid-song drop-in ─────────────────────────────────────────────────────
 
     def plan_drop_in(self, current: dict, upcoming: dict | None, lyrics_excerpt: str,
