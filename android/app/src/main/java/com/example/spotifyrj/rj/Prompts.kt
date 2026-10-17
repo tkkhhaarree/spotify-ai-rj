@@ -243,6 +243,61 @@ object Prompts {
         "The last few things you said on air (don't repeat their jokes or phrasing):\n" +
             lines.joinToString("\n") { "- $it" }
 
+    // ── Program director: what happens at each handover (see [Director]) ───
+
+    fun directorSystem(host: Host) = """
+        You're the program director of ${host.station.name} ${host.station.frequency}, a late-night radio station playing ${host.station.format},
+        hosted by ${host.rjName}. For every handover between two songs, you decide what happens:
+
+        - "straight": no talk, the next song simply follows. Best when the two songs flow into each other (same mood,
+          era or energy), after a run of talk, or when nothing would add to the moment.
+        - "station_id": a short pre-recorded station ident or jingle at the handover. Good for marking a change of
+          mood, era or energy, or when the station hasn't been named for a while.
+        - "talk_break": the host talks over the end of this song and over the next song's intro, finishing as its
+          vocals come in. Best when the next song has an instrumental intro of a few seconds or more; also good to
+          introduce a big, surprising or story-worthy next song.
+        - "drop_in": the host says a short line over a repeating hook, chant or chorus near the end of THIS song, then
+          the song plays out and the next one starts clean. Only when the ending lyrics show a good spot (a repeating
+          chorus, a chant, a "na-na-na" outro). Never over a guitar solo or a quiet, emotional ending, and never
+          without timed lyrics.
+
+        Make it feel like real radio: the host talks on roughly half the handovers, not every one. Over about ten
+        handovers a typical mix is 2 straight, 2 station IDs, 3 talk breaks and 3 drop-ins, but follow the songs,
+        not the numbers. Don't do the same thing more than twice in a row.
+    """.trimIndent()
+
+    fun directorCurrent(current: String, durationS: Double) =
+        String.format(Locale.US, "This song (playing now): %s, %.0f seconds long.", current, durationS)
+    fun directorLyrics(excerpt: String) = "Its timed lyrics near the end (minutes:seconds):\n$excerpt"
+    const val DIRECTOR_NO_LYRICS = "No timed lyrics for this song, so a drop-in isn't possible."
+    fun directorNext(upcoming: String, intro: String) = "Next song: $upcoming. $intro"
+    fun directorIntro(introS: Double) = String.format(Locale.US, "Its vocals start about %.0f seconds in.", introS)
+    const val DIRECTOR_INTRO_NONE = "Its vocals start straight away."
+    const val DIRECTOR_INTRO_UNKNOWN = "We don't know when its vocals start."
+    fun directorAhead(ahead: List<String>) =
+        "Coming up after this handover (for planning only: you're deciding just this one now; use it to save a talk " +
+            "break, drop-in or ID for a song that suits it better):\n" + ahead.joinToString("\n")
+    fun directorBag(left: Int, total: Int, counts: String) =
+        "This round's remaining handovers ($left left in this round of $total): $counts. Pick only from what's left, " +
+            "and save each kind for the songs that suit it best; a later song in the round may suit it better."
+    fun directorOptions(options: String) =
+        "Possible for this handover (the others can't be delivered in time or don't fit): $options."
+    const val DIRECTOR_BORROWED = "Nothing left in this round fits this handover, so this one is borrowed from the next round."
+    fun directorHistory(history: List<String>) = "The last few handovers, oldest first:\n" + history.joinToString("\n")
+    const val DIRECTOR_HISTORY_NONE = "This is the first handover of the show."
+    const val DIRECTOR_DECIDE = "Decide this handover."
+
+    /** The JSON shape of the director's answer; [choice] is limited to the options it may pick. */
+    fun directorSchema(options: List<String>): Map<String, Any> = mapOf(
+        "type" to "object",
+        "properties" to mapOf(
+            "choice" to mapOf("type" to "string", "enum" to options),
+            "reason" to mapOf("type" to "string", "description" to "One short sentence: why this fits these two songs."),
+        ),
+        "required" to listOf("choice", "reason"),
+        "additionalProperties" to false,
+    )
+
     /** If Claude declines a switchover request, the RJ still introduces the next song. */
     fun switchoverFallback(upcoming: String) = "Up next, $upcoming. Enjoy."
 }

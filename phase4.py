@@ -12,6 +12,7 @@ Usage:
     python phase4.py           # play your playlist normally; the RJ follows along
     python phase4.py --jump    # test mode: skip ahead to each moment, then on to the next song
     python phase4.py --host pop  # Roxy on Neon 101.5 (default: --host rock, or RJ_HOST in .env)
+    python phase4.py --director  # program director: Claude picks what each song ending gets (or RJ_DIRECTOR=1)
 """
 
 import concurrent.futures
@@ -28,6 +29,7 @@ from dotenv import load_dotenv
 import phase3
 from phase2 import next_in_queue
 from rj import hosts, lyrics, station
+from rj.director import Director, LABELS as DIRECTOR_LABELS
 from rj.format_clock import FormatClock
 from rj.spotify_client import SpotifyLoginExpired, describe, get_spotify
 from rj.voice import RJVoice
@@ -42,6 +44,9 @@ TALK_OVER_A_S = 10  # talk break: how much of the ending song the RJ talks over 
 MIN_OVER_A_S, MAX_OVER_A_S = 2, 25  # ...whatever his line's real length turns out to be
 MAX_INTRO_S = 25  # treat longer instrumental intros as "talk over the first 25 s"
 IDENT_OVER_A_S = 3.5  # station ident: start this long before the song ends (songs often fade out at the very end)
+# Program director mode: what can be prepared in time on the PC (Claude + Kokoro take a few seconds).
+DIRECTOR_MIN_TALK_BREAK_S = 45  # a talk break needs this much of the song left at its start
+DIRECTOR_MIN_DROP_IN_S = 25  # a drop-in needs this long before the end of its window
 JINGLE_OVER_A_S = 1.5  # jingle (it's music): start just before song A ends, then song A pauses...
 JINGLE_OVERLAP_S = 1.0  # ...and song B comes in under the jingle's last chord as it rings out
 JINGLE_GAIN = 0.65  # jingles are mastered loud (about 6 dB above a spoken ident); bring them into line
@@ -188,6 +193,10 @@ def main() -> None:
         log(f"{len(jingles)} station jingles (one station ID in {station.JINGLE_EVERY})")
     worker = concurrent.futures.ThreadPoolExecutor(max_workers=1)  # Claude + voice, one job at a time
     clock = FormatClock()
+    # Program director mode: Claude picks which song gets what (the clock's round still sets the mix).
+    director = None
+    if "--director" in sys.argv or os.environ.get("RJ_DIRECTOR") == "1":
+        director = Director(writer, clock, min_talk_break_s=DIRECTOR_MIN_TALK_BREAK_S, min_drop_in_s=DIRECTOR_MIN_DROP_IN_S)
     idents_played = 0
     log("On air" + (" (test mode: jumping ahead to each moment)" if jump else "") + ". Ctrl+C to stop.\n")
 
@@ -214,7 +223,13 @@ def main() -> None:
                 remaining = duration - progress
 
                 if track["id"] != current_id:
-                    current_id, kind = track["id"], clock.next()
+                    current_id = track["id"]
+                    if director:
+                        queue = [t for t in sp.queue().get("queue", []) if t and t.get("type") == "track"]
+                        kind, why = director.decide(track, queue, progress)
+                        log(f"   director: {DIRECTOR_LABELS[kind]} ({why})")
+                    else:
+                        kind = clock.next()
                     plan_future = plan = switch_future = switch = None
                     done = jumped = False
                     hold_until, hold_next = hold_next, 0.0

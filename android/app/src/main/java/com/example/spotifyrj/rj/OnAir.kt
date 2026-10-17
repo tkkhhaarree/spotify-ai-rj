@@ -128,6 +128,9 @@ class OnAir(
         val idents = async { voiceIdents() }
         identsReady = idents
         val clock = FormatClock()
+        // Program director mode: Claude picks which song gets what (the clock's round still sets the mix).
+        val director = if (settings.programDirector) Director(writer, lyrics, clock, this) else null
+        var deciding: Deferred<Pair<Moment, String>>? = null
         var identsPlayed = 0
 
         var currentId: String? = null
@@ -172,12 +175,44 @@ class OnAir(
                         done = false; jumped = false
                         holdUntilS = holdNextS; holdNextS = 0.0
                         currentId = track.id
+                        deciding?.cancel()
+                        deciding = null
+                        status("♪ ${track.name} — ${track.artists}")
+                        if (director != null) {
+                            // Decided in the background; the moments below wait for it.
+                            log("♪ ${track.name} — ${track.artists} (${minSec(durationS)}) → director deciding...")
+                            RJ.moment.value = "This song's ending: the director is deciding"
+                            val queue = try {
+                                api.queue()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                emptyList()
+                            }
+                            deciding = async { director.decide(track, queue, progressS) }
+                            continue
+                        }
                         kind = clock.next()
                         log("♪ ${track.name} — ${track.artists} (${minSec(durationS)}) → ending: ${kind.label}")
-                        status("♪ ${track.name} — ${track.artists}")
                         RJ.moment.value = "This song's ending: ${kind.label}"
                         launch { prefetchNext() }
                         if (kind == Moment.DROP_IN) planJob = async { planDropIn(track, progressS) }
+                        continue
+                    }
+
+                    // ── Program director's decision for this song ──
+                    val decision = deciding
+                    if (decision != null) {
+                        if (!decision.isCompleted) {
+                            delay(POLL_FAST_MS)
+                            continue
+                        }
+                        deciding = null
+                        val (decided, why) = decision.await()
+                        kind = decided
+                        log("director → ${kind.label}: $why")
+                        RJ.moment.value = "This song's ending: ${kind.label}"
+                        if (kind == Moment.DROP_IN) planJob = async { planDropIn(track, playback.progressMs / 1000.0) }
                         continue
                     }
 

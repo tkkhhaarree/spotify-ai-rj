@@ -234,6 +234,10 @@ DIRECTOR_NEXT = "Next song: {upcoming}. {intro}"
 DIRECTOR_INTRO = "Its vocals start about {intro:.0f} seconds in."
 DIRECTOR_INTRO_NONE = "Its vocals start straight away."
 DIRECTOR_INTRO_UNKNOWN = "We don't know when its vocals start."
+DIRECTOR_AHEAD = ("Coming up after this handover (for planning only: you're deciding just this one now; use it to "
+                  "save a talk break, drop-in or ID for a song that suits it better):\n{ahead}")
+DIRECTOR_OPTIONS = "Possible for this handover (the others can't be delivered in time or don't fit): {options}."
+DIRECTOR_BORROWED = ("Nothing left in this round fits this handover, so this one is borrowed from the next round.")
 DIRECTOR_HISTORY = "The last few handovers, oldest first:\n{history}"
 DIRECTOR_HISTORY_NONE = "This is the first handover of the show."
 DIRECTOR_DECIDE = "Decide this handover."

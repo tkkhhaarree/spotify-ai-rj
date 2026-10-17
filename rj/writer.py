@@ -151,7 +151,12 @@ class RJWriter:
     # ── Program director (experiment) ────────────────────────────────────────
 
     def choose_moment(self, current: dict, upcoming: dict, lyrics_excerpt: str | None, intro_s: float | None,
-                      intro_known: bool, history: list[str], bag: dict[str, int] | None = None) -> dict:
+                      intro_known: bool, history: list[str], bag: dict[str, int] | None = None,
+                      ahead: list[str] | None = None, options: list[str] | None = None,
+                      borrowed: bool = False) -> dict:
+        """[bag]: what's left in the format clock's round (shown to Claude). [options]: the choices allowed
+        (default: whatever is left in [bag], else all four). [borrowed]: none of [options] is left in the
+        round, so this one comes from the next round."""
         """Ask Claude, as the station's program director, what this handover gets:
         {"choice": "straight" | "station_id" | "talk_break" | "drop_in", "reason": ...}."""
         s = self.host.station
@@ -167,15 +172,24 @@ class RJWriter:
         else:
             intro = prompts.DIRECTOR_INTRO.format(intro=intro_s)
         parts.append(prompts.DIRECTOR_NEXT.format(upcoming=_describe(upcoming), intro=intro))
+        if ahead:
+            parts.append(prompts.DIRECTOR_AHEAD.format(ahead="\n".join(ahead)))
         parts.append(prompts.DIRECTOR_HISTORY.format(history="\n".join(history)) if history else prompts.DIRECTOR_HISTORY_NONE)
         schema = prompts.DIRECTOR_SCHEMA
-        if bag is not None:  # hybrid: only what's left in this round of the format clock
+        if bag is not None:  # hybrid: the format clock's round sets the mix
             left = {k: v for k, v in bag.items() if v > 0}
-            counts = ", ".join(f"{v} {k.replace('_', ' ')}" for k, v in left.items())
+            counts = ", ".join(f"{v} {k.replace('_', ' ')}" for k, v in left.items()) or "none"
             parts.append(prompts.DIRECTOR_BAG.format(left=sum(left.values()), total=sum(station.FORMAT_MIX.values()),
                                                      counts=counts))
+            if options is None:
+                options = list(left)
+        if borrowed:
+            parts.append(prompts.DIRECTOR_BORROWED)
+        if options is not None:
             schema = {**schema, "properties": {**schema["properties"],
-                                               "choice": {"type": "string", "enum": list(left)}}}
+                                               "choice": {"type": "string", "enum": list(options)}}}
+            if len(options) < 4:
+                parts.append(prompts.DIRECTOR_OPTIONS.format(options=", ".join(o.replace("_", " ") for o in options)))
         parts.append(prompts.DIRECTOR_DECIDE)
         response = self.client.beta.messages.create(
             model=self.model,

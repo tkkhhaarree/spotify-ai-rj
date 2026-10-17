@@ -97,11 +97,13 @@ class RJWriter(private val model: () -> String) {
         history += line
     }
 
-    private fun ask(parts: List<String>, outputConfig: BetaOutputConfig, maxTokens: Long): BetaMessage {
+    private fun ask(
+        parts: List<String>, outputConfig: BetaOutputConfig, maxTokens: Long, system: String = Prompts.persona(host),
+    ): BetaMessage {
         val params = MessageCreateParams.builder()
             .model(model())
             .maxTokens(maxTokens)
-            .system(Prompts.persona(host))
+            .system(system)
             .outputConfig(outputConfig)
             .addBeta("server-side-fallback-2026-07-01")
             .fallbacksDefault()
@@ -161,6 +163,43 @@ class RJWriter(private val model: () -> String) {
             pick
         }
 
+    // ── Program director ────────────────────────────────────────────────────
+
+    /** Ask Claude, as the station's program director, what this handover gets (see [Director]). */
+    suspend fun chooseMoment(
+        current: Track, upcoming: Track, lyricsExcerpt: String?, introS: Double?, introKnown: Boolean,
+        history: List<String>, bag: Map<Moment, Int>, options: List<Moment>, ahead: List<String>, borrowed: Boolean,
+    ): Pair<Moment, String> = withContext(Dispatchers.IO) {
+        val parts = mutableListOf(Prompts.directorCurrent(describe(current), current.durationMs / 1000.0))
+        parts += lyricsExcerpt?.let(Prompts::directorLyrics) ?: Prompts.DIRECTOR_NO_LYRICS
+        val intro = when {
+            !introKnown -> Prompts.DIRECTOR_INTRO_UNKNOWN
+            introS == null || introS < 1.5 -> Prompts.DIRECTOR_INTRO_NONE
+            else -> Prompts.directorIntro(introS)
+        }
+        parts += Prompts.directorNext(describe(upcoming), intro)
+        if (ahead.isNotEmpty()) parts += Prompts.directorAhead(ahead)
+        parts += if (history.isEmpty()) Prompts.DIRECTOR_HISTORY_NONE else Prompts.directorHistory(history)
+        val left = bag.filterValues { it > 0 }
+        val counts = left.entries.joinToString(", ") { (m, n) -> "$n ${KEYS.getValue(m).replace('_', ' ')}" }.ifEmpty { "none" }
+        parts += Prompts.directorBag(left.values.sum(), Station.FORMAT_MIX.values.sum(), counts)
+        if (borrowed) parts += Prompts.DIRECTOR_BORROWED
+        if (options.size < 4) parts += Prompts.directorOptions(options.joinToString(", ") { KEYS.getValue(it).replace('_', ' ') })
+        parts += Prompts.DIRECTOR_DECIDE
+        val format = BetaJsonOutputFormat.builder()
+            .schema(BetaJsonOutputFormat.Schema.builder()
+                .putAllAdditionalProperties(Prompts.directorSchema(options.map { KEYS.getValue(it) }).mapValues { JsonValue.from(it.value) })
+                .build())
+            .build()
+        val response = ask(
+            parts, BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.LOW).format(format).build(), 2000L,
+            system = Prompts.directorSystem(host),
+        )
+        val json = JSONObject(response.text())
+        val choice = KEYS.entries.first { it.value == json.getString("choice") }.key
+        choice to json.optString("reason")
+    }
+
     // ── Switchover link ─────────────────────────────────────────────────────
 
     /** A switchover link. With [introS]/[totalS], it's sized to finish as the next song's vocals start. */
@@ -190,6 +229,12 @@ class RJWriter(private val model: () -> String) {
     private fun describe(t: Track) = "\"${t.name}\" by ${t.artists} (album \"${t.album}\", ${t.year})"
 
     companion object {
+        /** The director's names for each [Moment] (same as the PC's). */
+        val KEYS = mapOf(
+            Moment.STRAIGHT to "straight", Moment.STATION_ID to "station_id",
+            Moment.TALK_BREAK to "talk_break", Moment.DROP_IN to "drop_in",
+        )
+
         /** Let the moment play at least this long before the RJ comes in. */
         const val SETTLE_IN_S = 2.5
 

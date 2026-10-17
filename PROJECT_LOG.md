@@ -485,6 +485,20 @@ Secrets go in a local `.env` file that is **never committed**.
   - **Free choice:** good judgement (talk breaks on long intros like Rebel Yell 24s and Baba O'Riley 65s, drop-ins on chants like "Hey ho, let's go"), but it talked on **18 of 19** handovers (0 straight, 1 station ID, 58% talk breaks) despite "talk on roughly half". It also ran 3 in a row and one reason contradicted its choice.
   - **Hybrid (`--bag`):** the format clock's round of 10 sets the mix, and the director only picks *which* song gets *what* (the choice enum is limited to what's left in the round). Mix: 16% / 21% / 32% / 32% against the clock's 20 / 20 / 30 / 30, longest run 2. Placements are sensible: drop-ins on chants, talk breaks on long intros, station IDs at era jumps, straight where songs flow ("November Rain → Nothing Compares 2 U").
     - **Weakness:** at the end of a round it's forced ("only straight and station ID remain"), so Baba O'Riley → November Rain (74s intro) got a station ID in place of a talk break.
+- **Program director mode (PC `--director` / `RJ_DIRECTOR=1`; phone Settings toggle "Program director", off by default):**
+  - **Where:** `rj/director.py` and `Director.kt`. At each song start, Claude decides what the song's ending gets.
+  - **Inputs:** current-song ending lyrics, the next song's intro, the last 6 decisions, and the next 4 handovers from Spotify's queue (cached lyrics only; the cache for those is warmed in the background).
+  - **Mix:** the format clock's round of 10 still sets it (`FormatClock.remaining()` / `take()`); the director only places the moments.
+  - **Feasibility filter (in code, before Claude):**
+    - **Talk break:** only if the song has at least `min_talk_break_s` left (PC 45s, phone 100s, since the phone voices slowly).
+    - **Drop-in:** only with timed lyrics and at least `min_drop_in_s` (PC 25s, phone 45s) before the end of its window.
+    - **If nothing left in the round fits,** it borrows from the next round.
+  - **Shortcuts and fallback:** a single option skips the Claude call. Failure or a slow call (>20s) falls back to `clock.next()`. On the phone, the decision runs in the background and the moments wait for it.
+  - **Live-queue findings:**
+    - Spotify's queue endpoint returns 20 tracks; the next 2–3 are reliable.
+    - Hybrid + 4-ahead on the user's pop queue: exactly 20/20/30/30, sensible placements. One planning slip: it spent its last talk break on an 8s intro while seeing Clocks' 30s intro coming.
+  - **Dry test on the PC:** with 58s left in "Timber", it chose a station ID ("party energy gives way to Riptide's mellow ukulele"). With 30s left, only straight / station ID were offered.
+  - **Rationale for the filter (user's point):** back-to-back moments are fine (each is prepared during its own song); the real risk is short songs and long talk breaks on the phone.
 
 ## 8. Learning notes (AI/ML voice)
 

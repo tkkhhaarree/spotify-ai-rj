@@ -131,6 +131,23 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
             style = MaterialTheme.typography.bodySmall,
         )
 
+        key(generation) {
+            var director by remember { mutableStateOf(settings.programDirector) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Switch(checked = director, onCheckedChange = {
+                    director = it
+                    settings.programDirector = it
+                })
+                Text("Program director", style = MaterialTheme.typography.bodyLarge)
+            }
+            Text(
+                "Claude picks what each song ending gets from the songs themselves: talk breaks for long intros, " +
+                    "drop-ins over chants, station IDs at big mood changes, straight when songs flow. The mix above " +
+                    "still holds. Takes effect the next time the RJ starts.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
         Section("Talk breaks")
         key(generation) {
             SliderSetting(

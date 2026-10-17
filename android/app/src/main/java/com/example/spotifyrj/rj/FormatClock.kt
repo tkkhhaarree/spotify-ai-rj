@@ -16,10 +16,24 @@ enum class Moment(val label: String) {
 class FormatClock(private val mix: Map<Moment, Int> = Station.FORMAT_MIX) {
     private val bag = ArrayDeque<Moment>()
 
+    private fun refill() {
+        if (bag.isEmpty()) bag.addAll(mix.flatMap { (moment, count) -> List(count) { moment } }.shuffled())
+    }
+
     fun next(): Moment {
-        if (bag.isEmpty()) {
-            bag.addAll(mix.flatMap { (moment, count) -> List(count) { moment } }.shuffled())
-        }
+        refill()
         return bag.removeLast()
+    }
+
+    /** What's left in this round (a fresh round if it's used up). */
+    fun remaining(): Map<Moment, Int> {
+        refill()
+        return mix.keys.associateWith { m -> bag.count { it == m } }
+    }
+
+    /** Use up one [moment] from this round (program director mode). Not in the round = borrowed: nothing used. */
+    fun take(moment: Moment) {
+        refill()
+        bag.remove(moment)
     }
 }

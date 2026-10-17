@@ -98,6 +98,9 @@ class Lyrics(private val cacheDir: File) {
         return null
     }
 
+    /** Cached lyrics only, no network: the lines, an empty list if known to have none, null if not looked up yet. */
+    fun peek(trackId: String): List<Line>? = readCache(trackId)
+
     private fun cacheFile(trackId: String) = File(cacheDir, "$trackId.json")
 
     /** Same format as the PC cache: [[seconds, text], ...]. */

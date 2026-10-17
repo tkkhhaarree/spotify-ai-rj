@@ -44,6 +44,11 @@ def fetch(title: str, artist: str, album: str, duration_s: float, track_id: str 
     return (lines or None), (FOUND if lines else NOT_FOUND)
 
 
+def peek(track_id: str | None) -> list[tuple[float, str]] | None:
+    """Cached lyrics only, no network: the lines, [] if known to have none, None if not looked up yet."""
+    return _read_cache(track_id)
+
+
 def _lookup(title: str, artist: str, album: str, duration_s: float) -> str | None:
     """The synced LRC text, None if LRCLIB has none for this version; raises on network failure."""
     r = _get("get", {"track_name": title, "artist_name": artist, "album_name": album, "duration": round(duration_s)})

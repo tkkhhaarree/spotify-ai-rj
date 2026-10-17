@@ -9,6 +9,8 @@ Usage:
     python simulate_director.py --limit 12               # only the first 12 handovers
     python simulate_director.py --bag                    # hybrid: the format clock's round of 10 sets the mix,
                                                          # the director picks which song gets what
+    python simulate_director.py --ahead 4                # also show it the next 4 handovers (to plan)
+    python simulate_director.py --queue --host pop       # what's playing now + Spotify's queue, not a playlist
 """
 
 import sys
@@ -29,23 +31,40 @@ LABELS = {"straight": "straight", "station_id": "station ID", "talk_break": "tal
 def main() -> None:
     sys.stdout.reconfigure(line_buffering=True, encoding="utf-8")
     load_dotenv()
-    flags = ("--host", "--limit")
+    flags = ("--host", "--limit", "--ahead")
     args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] not in flags]
     host = hosts.get(sys.argv[sys.argv.index("--host") + 1] if "--host" in sys.argv else None)
     limit = int(sys.argv[sys.argv.index("--limit") + 1]) if "--limit" in sys.argv else None
     use_bag = "--bag" in sys.argv
+    look = int(sys.argv[sys.argv.index("--ahead") + 1]) if "--ahead" in sys.argv else 0
     bag: dict[str, int] = {}
     sp = get_spotify()
-    tracks = playlist_tracks(sp, args[0] if args else PLAYLIST_NAME)
+    if "--queue" in sys.argv:
+        playback = sp.current_playback()
+        now = playback.get("item") if playback else None
+        tracks = ([now] if now else []) + [t for t in sp.queue().get("queue", []) if t and t.get("type") == "track"]
+    else:
+        tracks = playlist_tracks(sp, args[0] if args else PLAYLIST_NAME)
     writer = RJWriter(host)
-    mode = "hybrid: clock sets the mix, director places it" if use_bag else "free choice"
+    mode = ("hybrid: clock sets the mix, director places it" if use_bag else "free choice") + \
+        (f", sees {look} handovers ahead" if look else "")
     print(f"{host.station.name} director ({writer.model}, {mode}), {len(tracks) - 1} handovers\n")
 
     def fetch(t):
         return lyrics.fetch(t["name"], t["artists"][0]["name"], t["album"]["name"], t["duration_ms"] / 1000, t["id"])
 
+    def summary(a, b):
+        """One planning line for a handover further ahead: what each side offers."""
+        a_lines, _ = fetch(a)
+        b_lines, _ = fetch(b)
+        b_intro = lyrics.first_vocal(b_lines, b["name"], b["artists"][0]["name"]) if b_lines else None
+        intro = "?" if b_lines is None else ("none" if b_intro is None or b_intro < 1.5 else f"{b_intro:.0f}s")
+        return (f"- {a['name']} ({a['artists'][0]['name']}) -> {b['name']} ({b['artists'][0]['name']}): "
+                f"timed lyrics for the first song: {'yes' if a_lines else 'no'}; intro before the second's vocals: {intro}")
+
     history, choices, notes = [], [], []
-    pairs = list(zip(tracks, tracks[1:]))[:limit]
+    all_pairs = list(zip(tracks, tracks[1:]))
+    pairs = all_pairs[:limit]
     for i, (cur, nxt) in enumerate(pairs, 1):
         cur_lines, _ = fetch(cur)
         nxt_lines, _ = fetch(nxt)
@@ -58,8 +77,9 @@ def main() -> None:
             bag = dict(station.FORMAT_MIX)  # only drop-ins left and this song can't take one: start a new round
         t0 = time.monotonic()
         try:
+            ahead = [summary(a, b) for a, b in all_pairs[i:i + look]] if look else None
             d = writer.choose_moment(cur, nxt, excerpt, intro, nxt_lines is not None, history[-6:],
-                                     bag if use_bag else None)
+                                     bag if use_bag else None, ahead)
         except Exception as e:
             print(f"{i:2d}. {cur['name']} -> {nxt['name']}: failed ({type(e).__name__}: {e})")
             continue

@@ -76,6 +76,14 @@ class RJSettings(context: Context, file: String = "rj_settings") {
         get() = prefs.getBoolean("light_voice_model", true)
         set(value) = prefs.edit().putBoolean("light_voice_model", value).apply()
 
+    /**
+     * Program director mode: Claude decides what each song ending gets from the songs themselves (the
+     * format clock's round still sets the mix). Off: the shuffled format clock decides, as before.
+     */
+    var programDirector: Boolean
+        get() = prefs.getBoolean("program_director", false)
+        set(value) = prefs.edit().putBoolean("program_director", value).apply()
+
     /** Which Claude model writes the links. */
     var model: String
         get() = prefs.getString("model", BuildConfig.RJ_MODEL) ?: BuildConfig.RJ_MODEL
