@@ -52,10 +52,10 @@ def main() -> None:
     print(f"Queue artists: {', '.join(queue_artists) or '(none)'}\n")
 
     found = []
-    if "--no-search" not in sys.argv and queue_artists:
+    if "--no-search" not in sys.argv and len(queue_artists) > 1:
         t0 = time.monotonic()
-        found = news.artist_items(writer, queue_artists[:5])
-        print(f"Web search about queue artists ({time.monotonic() - t0:.1f}s): {len(found)} recent stories")
+        found = news.artist_items(writer, queue_artists[1:2])
+        print(f"Web search about the next song's artist ({', '.join(queue_artists[1:2])}) ({time.monotonic() - t0:.1f}s): {len(found)} recent stories")
         for i in found:
             print(f"   {i.for_prompt()[:200]}")
             print(f"      {i.url}")
@@ -68,10 +68,10 @@ def main() -> None:
         voice = RJVoice(host.voice, host.voice_speed, host.voice_pitch)
         os.makedirs("samples/news", exist_ok=True)
 
-    runs = [("general news + weather", items, w), ("queue artists + feeds, no weather", found + items, None)]
+    runs = [("general news + weather", items, w), ("next artist + feeds, no weather", found + items, None)]
     for n, (label, pool, weather_line) in enumerate(runs, 1):
         t0 = time.monotonic()
-        seg = news.write_segment(writer, pool, weather_line, queue_artists, upcoming)
+        seg = news.write_segment(writer, pool, weather_line, queue_artists[1:2], upcoming)
         took = time.monotonic() - t0
         words = len(seg["script"].split())
         print(f"── Segment {n}: {label}  ({took:.1f}s, {words} words, ~{seg['seconds_estimate']:.0f}s est.)")

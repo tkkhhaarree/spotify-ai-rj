@@ -5,8 +5,8 @@ fetched here.
 Sources:
 - RSS feeds from music outlets (free, no key), per station: rock news for Midnight Amp, pop and
   celebrity news for Neon.
-- Claude's web search (server-side tool, $10 per 1,000 searches) for news about the artists coming up
-  in the queue. Each story's date is checked in code against the search result's page age.
+- Claude's web search (server-side tool, $10 per 1,000 searches) for news about the next song's artist
+  (at most one such story per bulletin; the rest is general news). Each story's date is checked in code against the search result's page age.
 - Weather: Open-Meteo (free, no key) for a city set in .env (RJ_WEATHER_CITY, default Beverly Hills).
 """
 
@@ -287,9 +287,10 @@ def build_segment(writer: RJWriter, voice, host, tracks: list[dict], with_weathe
     if not jingles:
         return None
     pool = feed_items(host.key)
-    artists = list(dict.fromkeys(t["artists"][0]["name"] for t in tracks[:6]))
+    # Up to one story about the next song's artist (the writer is told so); the rest is general news.
+    artists = [tracks[1]["artists"][0]["name"]] if len(tracks) > 1 else []
     try:
-        pool = artist_items(writer, artists[:5]) + pool
+        pool = artist_items(writer, artists) + pool
     except Exception:
         pass  # the feeds are enough
     if not pool:

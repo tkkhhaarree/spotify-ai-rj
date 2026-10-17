@@ -524,6 +524,11 @@ Secrets go in a local `.env` file that is **never committed**.
     - **Placement:** like a jingle: it starts 1.5s before song A ends, song A pauses, and song B comes in under the outro's ring-out. Weather is on every other bulletin; `--no-news` turns bulletins off.
   - **Skip (`phase3.skip_pressed`, Windows `msvcrt`):** press **S** in the console during any RJ moment to stop the voice and go straight to the next song.
   - **Assembled samples (`samples/news/*_bulletin_*.wav`):** Mike 56–67s (Iron Maiden, a respectful Glenn Hughes heart-surgery story, Grohl and Smear with the Pretty Reckless); Roxy 61–75s. One Roxy bulletin went all-David Guetta from the artist search, at 204 words, just over the 200-word limit.
+- **Story picking (user):**
+  - Political news is allowed.
+  - At most **one** story about the **next song's artist**, found by web search about that one artist only; the rest is general news from the station's feeds.
+  - Repeats across bulletins are fine (slow news days), so there's no memory of used stories.
+  - Claude (as the host) picks 1–3 stories from the feed items (newest 8 per feed, last 7 days) plus any next-artist story (dated in code, last 14 days).
 
 ## 8. Learning notes (AI/ML voice)
 
