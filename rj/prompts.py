@@ -255,3 +255,54 @@ DIRECTOR_SCHEMA = {
     "required": ["choice", "reason"],
     "additionalProperties": False,
 }
+
+
+# ── News & updates segment (rj/news.py; experiment: simulate_news.py) ───────────────────────────
+
+NEWS_GUIDE = """This is a news and updates break between songs: a short segment in your own voice and personality, the
+way a radio host does the entertainment news. Give it a little intro of your own (no need for a formal title).
+
+Rules:
+- Use ONLY the facts in the news items below. Don't add details, numbers, dates, names or quotes that aren't
+  there, and don't fill gaps from memory. If an item is vague, stay vague.
+- You can mention where a story came from now and then ("Billboard's reporting that..."), but you don't have
+  to; it's a fun show, not a news bulletin. If you do name a source, use the right one for that item.
+- Pick 1 to 3 items that this station's listeners would care about; prefer artists on tonight's playlist.
+  Skip anything local or off-topic, and skip politics, religion, elections and wars even when a celebrity is
+  involved.
+- Lawsuits, arrests and legal trouble are fine to report: say what's alleged as alleged, never as proven. You
+  can be wry about a celebrity's situation, but never mock victims. Deaths and serious illness: respectful,
+  no jokes.
+- Weather, if given: one quick line at most, in your style (not every time).
+- Length: as long as the news deserves, from about 10 seconds (one quick item, 30-40 words) up to about
+  60 seconds (a fuller roundup, at most 200 words). Never longer.
+- Retell it in your own words; don't read headlines out. End by handing back to the music."""
+
+NEWS_WEATHER = "Weather for the listener's city (use it or skip it): {weather}"
+NEWS_ITEMS = "News items (id, source, date, headline and the facts reported):\n{items}"
+NEWS_PLAYLIST = "Artists on tonight's playlist: {artists}."
+NEWS_UPCOMING = "The song coming up after this segment: {upcoming}."
+
+NEWS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "items": {"type": "array", "items": {"type": "string"}, "description": "Ids of the news items you used."},
+        "seconds_estimate": {"type": "number", "description": "Roughly how long the script runs when spoken."},
+        "script": {"type": "string", "description": "Exactly what you'll say on air."},
+    },
+    "required": ["items", "seconds_estimate", "script"],
+    "additionalProperties": False,
+}
+
+NEWS_SEARCH = """Search the web for the latest news about any of these artists: {artists}.
+
+Report the stories you find, up to 3 per artist: music or celebrity news such as releases, tours, festival
+bookings, awards, chart records, collaborations, public statements, lawsuits or legal news. Skip politics and religion, and rumours from
+unreliable sites, and prefer actual news articles over tag, topic or profile pages. Don't judge how recent a
+story is: dates are checked afterwards against the search results
+(today is {today}; anything older than {days} days is dropped), so copy each story's url exactly as it
+appears in the results.
+
+Reply with only a JSON array (no other text), one object per story:
+[{{"artist": "...", "headline": "...", "facts": "2-3 sentences, only what the sources say", "source": "publication name", "url": "..."}}]
+Reply with [] only if the searches found nothing about these artists."""

@@ -499,6 +499,19 @@ Secrets go in a local `.env` file that is **never committed**.
     - Hybrid + 4-ahead on the user's pop queue: exactly 20/20/30/30, sensible placements. One planning slip: it spent its last talk break on an 8s intro while seeing Clocks' 30s intro coming.
   - **Dry test on the PC:** with 58s left in "Timber", it chose a station ID ("party energy gives way to Riptide's mellow ukulele"). With 30s left, only straight / station ID were offered.
   - **Rationale for the filter (user's point):** back-to-back moments are fine (each is prepared during its own song); the real risk is short songs and long talk breaks on the phone.
+- **News & updates segment, PC dry run (`rj/news.py`, `simulate_news.py`):**
+  - **User's choices:** no traffic. Weather for a city setting (`RJ_WEATHER_CITY`, default "Beverly Hills, California"). Crime and lawsuit news is fine if it's about music or celebrities. Everything in the host's own words; attribution doesn't matter ("a fun RJ app for myself").
+  - **Sources:**
+    - **RSS feeds per station (free):** rock = Ultimate Classic Rock, Loudwire, Rolling Stone, Consequence; pop = Billboard, E! News, Rolling Stone, NME. Items are filtered to the last 7 days.
+    - **Weather:** Open-Meteo geocoding + forecast (free, no key).
+    - **Artist news:** Claude's web search about the queue's artists ($10 / 1,000 searches).
+  - **Web search lessons:**
+    - The dynamic-filtering tool (`web_search_20260209`) at low effort returned nothing or tag pages, because Claude can't see the results' `page_age`, so it refused undated stories.
+    - Fix: code dates each story from the result's `page_age` ("9 days ago"), matched by URL, and drops anything older than 14 days. Claude no longer judges dates.
+    - The basic tool (`web_search_20250305`) at medium effort did better: 7s and 3 searches vs 25s and 4, and found the real stories (Dua Lipa vs Samsung lawsuit, dated today; old ones dropped by code).
+  - **Writer:** host persona + `NEWS_GUIDE` (only facts from the items, never from memory; 1–3 items; alleged stays alleged; deaths respectful; skip politics and religion; 10–60s), JSON output {items, seconds_estimate, script}.
+  - **Checks:** a manual fact check found every detail in the sources. An early run credited Rolling Stone for a Billboard item, and a political Nicki Minaj story slipped in; both rules were tightened. Credits were then made optional (user).
+  - **Samples:** segments of 30–51s voiced in `samples/news/`. Roxy (weather): "Beverly Hills is overcast and a toasty twenty-six degrees, so the sun's hiding but your outfit doesn't have to". Mike: Iron Maiden scrapping their 2027 hiatus, "retirement is just a rumor with a good publicist".
 
 ## 8. Learning notes (AI/ML voice)
 
