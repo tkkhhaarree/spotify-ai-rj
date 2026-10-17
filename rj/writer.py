@@ -3,7 +3,7 @@
 import re
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import anthropic
 
@@ -25,6 +25,34 @@ def _clean(line: str) -> str:
     line = re.sub(r"[A-Za-z0-9]*_[A-Za-z0-9_]*", " ", line)  # leaked field names (spoken English has no underscores)
     line = re.sub(r"\s+", " ", line)
     return line.strip().strip('"“”{}[]').strip()
+
+
+_HOURS = ["midnight", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+          "eleven", "noon"]
+
+
+def spoken_time(t: datetime) -> str:
+    """The time the way a radio host says it, to the nearest quarter: "just gone eleven", "coming up to
+    half past five", "quarter to nine", "midnight". (Left to itself, Claude rounds 5:23 to "gone half five".)"""
+    minutes = t.hour * 60 + t.minute
+    quarter = round(minutes / 15) * 15
+    off = minutes - quarter
+    h, m = divmod(quarter % (24 * 60), 60)
+
+    def name(hour: int) -> str:
+        return _HOURS[hour] if hour in (0, 12) else _HOURS[hour % 12 or 12]
+
+    if m == 0:
+        mark = name(h) if h in (0, 12) else f"{name(h)} o'clock"
+    elif m == 15:
+        mark = f"quarter past {name(h)}"
+    elif m == 30:
+        mark = f"half past {name(h)}"
+    else:
+        mark = f"quarter to {name((h + 1) % 24)}"
+    if abs(off) <= 2:
+        return mark
+    return f"just gone {mark}" if off > 0 else f"coming up to {mark}"
 
 
 def _part_of_day(hour: int) -> str:
@@ -71,10 +99,11 @@ class RJWriter:
 
     # ── Shared per-request instructions ──────────────────────────────────────
 
-    def _time_instruction(self) -> str:
-        now = datetime.now()
+    def _time_instruction(self, on_air_in_s: float = 0.0) -> str:
+        """[on_air_in_s]: how far from now the line will be heard, so a time check fits the moment it airs."""
+        now = datetime.now() + timedelta(seconds=max(on_air_in_s, 0.0))
         if self.lines_said % station.TIME_CHECK_EVERY == 0:
-            return prompts.TIME_CHECK.format(now=now)
+            return prompts.TIME_CHECK.format(now=now, spoken=spoken_time(now), part_of_day=_part_of_day(now.hour))
         return prompts.PART_OF_DAY.format(now=now, part_of_day=_part_of_day(now.hour))
 
     def _station_id_instruction(self) -> str:
@@ -91,9 +120,9 @@ class RJWriter:
         self.taglines_used += 1
         return prompts.STATION_ID_TAGLINE.format(tagline=tagline)
 
-    def _shared(self) -> list[str]:
+    def _shared(self, on_air_in_s: float = 0.0) -> list[str]:
         """Time and station instructions for the next thing he says (and count it)."""
-        parts = [self._time_instruction(), self._station_id_instruction()]
+        parts = [self._time_instruction(on_air_in_s), self._station_id_instruction()]
         if self.host.pet_name_every:
             ok = self.lines_said % self.host.pet_name_every == 0
             parts.append(prompts.PET_NAME_OK if ok else prompts.PET_NAME_NONE)
@@ -121,8 +150,10 @@ class RJWriter:
 
     # ── Mid-song drop-in ─────────────────────────────────────────────────────
 
-    def plan_drop_in(self, current: dict, upcoming: dict | None, lyrics_excerpt: str) -> dict:
+    def plan_drop_in(self, current: dict, upcoming: dict | None, lyrics_excerpt: str,
+                     progress_s: float = 0.0) -> dict:
         """Ask Claude whether and when to talk over the current song's ending, and what to say.
+        [progress_s]: where the song is now, so a time check fits when the drop-in airs.
 
         Returns {"moment", "reason", "drop_in", "moment_start_seconds", "moment_end_seconds",
         "start_seconds", "line"}.
@@ -130,12 +161,14 @@ class RJWriter:
         duration = current["duration_ms"] / 1000
         topics = prompts.DROP_IN_TOPICS[self.host.key]
         topic = topics[self.lines_said % len(topics)]
-        parts = [prompts.DROP_IN_GUIDE, *self._shared()]
+        earliest, latest = max(duration / 2, duration - 100), duration - 15
+        # The moment isn't picked yet: assume the middle of the window it'll be picked from.
+        parts = [prompts.DROP_IN_GUIDE, *self._shared((earliest + latest) / 2 - progress_s)]
         parts.append(prompts.DROP_IN_SONG.format(current=_describe(current), duration=duration))
         if upcoming:
             parts.append(prompts.DROP_IN_UPCOMING.format(upcoming=_describe(upcoming)))
         parts.append(prompts.DROP_IN_LYRICS.format(excerpt=lyrics_excerpt))
-        parts.append(prompts.DROP_IN_TIMING_RULES.format(earliest=max(duration / 2, duration - 100), latest=duration - 15))
+        parts.append(prompts.DROP_IN_TIMING_RULES.format(earliest=earliest, latest=latest))
         parts.append(prompts.DROP_IN_TOPIC.format(topic=topic))
         if topic != prompts.TEASE_TOPIC:
             parts.append(prompts.DROP_IN_NO_NEXT_SONG)
@@ -159,9 +192,10 @@ class RJWriter:
     # ── Switchover link ──────────────────────────────────────────────────────
 
     def write_link(self, ended: dict | None, upcoming: dict, intro_s: float | None = None,
-                   total_s: float | None = None) -> str:
-        """A switchover link. With intro_s/total_s, it's sized to finish as the next song's vocals start."""
-        parts = [prompts.SWITCHOVER_GUIDE, *self._shared()]
+                   total_s: float | None = None, on_air_in_s: float = 0.0) -> str:
+        """A switchover link. With intro_s/total_s, it's sized to finish as the next song's vocals start.
+        [on_air_in_s]: how far from now it'll be heard (for the time check)."""
+        parts = [prompts.SWITCHOVER_GUIDE, *self._shared(on_air_in_s)]
         if intro_s is not None and total_s is not None:
             parts.append(prompts.SWITCHOVER_HIT_THE_POST.format(intro=intro_s, total=total_s, words=round(total_s * 3)))
         if ended:

@@ -56,9 +56,10 @@ class RJWriter(private val model: () -> String) {
 
     // ── Shared per-request instructions ─────────────────────────────────────
 
-    private fun timeInstruction(): String {
-        val now = LocalDateTime.now()
-        return if (linesSaid % Station.TIME_CHECK_EVERY == 0) Prompts.timeCheck(now)
+    /** [onAirInS]: how far from now the line will be heard, so a time check fits the moment it airs. */
+    private fun timeInstruction(onAirInS: Double): String {
+        val now = LocalDateTime.now().plusSeconds(maxOf(onAirInS, 0.0).toLong())
+        return if (linesSaid % Station.TIME_CHECK_EVERY == 0) Prompts.timeCheck(now, spokenTime(now), partOfDay(now.hour))
         else Prompts.partOfDay(now, partOfDay(now.hour))
     }
 
@@ -74,8 +75,8 @@ class RJWriter(private val model: () -> String) {
 
     /** Time, station and pet-name instructions for the next thing the RJ says (and count it). */
     @Synchronized
-    private fun shared(): List<String> {
-        val parts = mutableListOf(timeInstruction(), stationIdInstruction())
+    private fun shared(onAirInS: Double = 0.0): List<String> {
+        val parts = mutableListOf(timeInstruction(onAirInS), stationIdInstruction())
         // Left to themselves, chatty hosts use a pet name in every line; we allow one now and then.
         if (host.petNameEvery > 0) {
             parts += if (linesSaid % host.petNameEvery == 0) Prompts.PET_NAME_OK else Prompts.PET_NAME_NONE
@@ -114,17 +115,20 @@ class RJWriter(private val model: () -> String) {
     // ── Mid-song drop-in ────────────────────────────────────────────────────
 
     /** Ask Claude whether and when to talk over the current song's ending, and what to say. */
-    suspend fun planDropIn(current: Track, upcoming: Track?, lyricsExcerpt: String): DropInPick =
+    suspend fun planDropIn(current: Track, upcoming: Track?, lyricsExcerpt: String, progressS: Double = 0.0): DropInPick =
         withContext(Dispatchers.IO) {
             val durationS = current.durationMs / 1000.0
             val topics = Prompts.DROP_IN_TOPICS.getValue(host.key)
             val topic = topics[linesSaid % topics.size]
             val parts = mutableListOf(Prompts.DROP_IN_GUIDE)
-            parts += shared()
+            val earliestS = maxOf(durationS / 2, durationS - 100)
+            val latestS = durationS - 15
+            // The moment isn't picked yet: assume the middle of the window it'll be picked from.
+            parts += shared((earliestS + latestS) / 2 - progressS)
             parts += Prompts.dropInSong(describe(current), durationS)
             if (upcoming != null) parts += Prompts.dropInUpcoming(describe(upcoming))
             parts += Prompts.dropInLyrics(lyricsExcerpt)
-            parts += Prompts.dropInTimingRules(maxOf(durationS / 2, durationS - 100), durationS - 15)
+            parts += Prompts.dropInTimingRules(earliestS, latestS)
             parts += Prompts.dropInTopic(topic)
             if (topic != Prompts.TEASE_TOPIC) parts += Prompts.DROP_IN_NO_NEXT_SONG
             parts += recentLines()
@@ -160,10 +164,12 @@ class RJWriter(private val model: () -> String) {
     // ── Switchover link ─────────────────────────────────────────────────────
 
     /** A switchover link. With [introS]/[totalS], it's sized to finish as the next song's vocals start. */
-    suspend fun writeLink(ended: Track?, upcoming: Track, introS: Double? = null, totalS: Double? = null): String =
+    suspend fun writeLink(
+        ended: Track?, upcoming: Track, introS: Double? = null, totalS: Double? = null, onAirInS: Double = 0.0,
+    ): String =
         withContext(Dispatchers.IO) {
             val parts = mutableListOf(Prompts.SWITCHOVER_GUIDE)
-            parts += shared()
+            parts += shared(onAirInS)
             if (introS != null && totalS != null) parts += Prompts.switchoverHitThePost(introS, totalS)
             parts += if (ended != null) Prompts.switchoverSongs(describe(ended), describe(upcoming))
             else Prompts.switchoverUpcomingOnly(describe(upcoming))
@@ -196,6 +202,33 @@ class RJWriter(private val model: () -> String) {
             .replace(Regex("[A-Za-z0-9]*_[A-Za-z0-9_]*"), " ") // leaked field names (spoken English has no underscores)
             .replace(Regex("\\s+"), " ")
             .trim().trim('"', '“', '”', '{', '}', '[', ']').trim()
+
+        private val HOURS = listOf("midnight", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+            "ten", "eleven", "noon")
+
+        /**
+         * The time the way a radio host says it, to the nearest quarter: "just gone eleven", "coming up to
+         * half past five", "quarter to nine", "midnight". (Left to itself, Claude rounds 5:23 to "gone half five".)
+         */
+        fun spokenTime(t: LocalDateTime): String {
+            val minutes = t.hour * 60 + t.minute
+            val quarter = Math.round(minutes / 15.0).toInt() * 15
+            val off = minutes - quarter
+            val h = (quarter % (24 * 60)) / 60
+            val m = quarter % 60
+            fun name(hour: Int) = if (hour == 0 || hour == 12) HOURS[hour] else HOURS[if (hour % 12 == 0) 12 else hour % 12]
+            val mark = when (m) {
+                0 -> if (h == 0 || h == 12) name(h) else "${name(h)} o'clock"
+                15 -> "quarter past ${name(h)}"
+                30 -> "half past ${name(h)}"
+                else -> "quarter to ${name((h + 1) % 24)}"
+            }
+            return when {
+                kotlin.math.abs(off) <= 2 -> mark
+                off > 0 -> "just gone $mark"
+                else -> "coming up to $mark"
+            }
+        }
 
         /** Midnight to 5 a.m. is still "late night", not "morning" (otherwise: "before coffee" jokes at 12:30 a.m.). */
         fun partOfDay(hour: Int) = when {

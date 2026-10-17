@@ -77,14 +77,14 @@ def prefetch_next(sp) -> None:
 
 # ── Preparing each kind of moment (runs in the background) ───────────────────
 
-def plan_drop_in(sp, writer: RJWriter, voice: RJVoice, track: dict) -> dict:
+def plan_drop_in(sp, writer: RJWriter, voice: RJVoice, track: dict, progress: float = 0.0) -> dict:
     """Timed lyrics → Claude's pick → voiced line."""
     duration = track["duration_ms"] / 1000
     lines, status = lyrics.fetch(track["name"], track["artists"][0]["name"], track["album"]["name"], duration, track["id"])
     if not lines:
         return {"drop_in": False, "reason": status}
     t0 = time.monotonic()
-    plan = writer.plan_drop_in(track, next_in_queue(sp), lyrics.ending_excerpt(lines, duration))
+    plan = writer.plan_drop_in(track, next_in_queue(sp), lyrics.ending_excerpt(lines, duration), progress_s=progress)
     plan["plan_s"] = time.monotonic() - t0
     if plan["drop_in"]:
         audio, sr = voice.synth(plan["line"])
@@ -97,8 +97,9 @@ def plan_drop_in(sp, writer: RJWriter, voice: RJVoice, track: dict) -> dict:
     return plan
 
 
-def prepare_talk_break(sp, writer: RJWriter, voice: RJVoice, track: dict) -> dict | None:
-    """A switchover link, timed to hit the post when we know where the next song's vocals start."""
+def prepare_talk_break(sp, writer: RJWriter, voice: RJVoice, track: dict, song_end: float = 0.0) -> dict | None:
+    """A switchover link, timed to hit the post when we know where the next song's vocals start.
+    [song_end]: time.monotonic() when the current song ends (so the time check fits when it airs)."""
     upcoming = next_in_queue(sp)
     if not upcoming:
         return None
@@ -108,11 +109,12 @@ def prepare_talk_break(sp, writer: RJWriter, voice: RJVoice, track: dict) -> dic
     t0 = time.monotonic()
     if intro is not None and intro >= 1.5:
         intro = min(intro, MAX_INTRO_S)
-        line = writer.write_link(track, upcoming, intro_s=intro, total_s=TALK_OVER_A_S + intro)
+        line = writer.write_link(track, upcoming, intro_s=intro, total_s=TALK_OVER_A_S + intro,
+                                 on_air_in_s=song_end - time.monotonic() - TALK_OVER_A_S)
     else:
         intro_note = "vocals start straight away" if intro is not None else "next song's vocal start unknown"
         intro = None  # a normal link
-        line = writer.write_link(track, upcoming)
+        line = writer.write_link(track, upcoming, on_air_in_s=song_end - time.monotonic() - phase3.TALK_OVER)
     audio, sr = voice.synth(line)
     speech = len(audio) / sr
     prepared = {"next_id": upcoming["id"], "next_name": upcoming["name"], "line": line, "audio": audio, "sr": sr,
@@ -219,7 +221,7 @@ def main() -> None:
                     log(f"♪ {describe(track)}  ({lyrics.mmss(duration)[:-2]})  → ending: {KIND_LABELS[kind]}")
                     prefetch_next(sp)
                     if kind == "drop_in":
-                        plan_future = worker.submit(plan_drop_in, sp, writer, voice, track)
+                        plan_future = worker.submit(plan_drop_in, sp, writer, voice, track, progress)
                     continue
 
                 # ── Drop-in ──
@@ -277,7 +279,8 @@ def main() -> None:
                         continue
                     if switch_future is None and remaining <= phase3.LEAD_SECONDS + 10:
                         if kind == "talk_break":
-                            switch_future = worker.submit(prepare_talk_break, sp, writer, voice, track)
+                            switch_future = worker.submit(prepare_talk_break, sp, writer, voice, track,
+                                                          time.monotonic() + remaining)
                         else:
                             switch_future = worker.submit(prepare_ident, sp, idents, jingles, idents_played)
                             idents_played += 1

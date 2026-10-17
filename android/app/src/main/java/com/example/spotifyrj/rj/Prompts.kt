@@ -208,9 +208,14 @@ object Prompts {
 
     // ── Shared per-request instructions ─────────────────────────────────────
 
-    fun timeCheck(now: LocalDateTime) =
-        "Local time: ${now.format(DateTimeFormatter.ofPattern("EEEE hh:mm a", Locale.US))}. " +
-            "You may give a quick time check if it fits naturally."
+    /**
+     * [spoken] is the time when the line will actually be heard (talk breaks are written a minute or two
+     * ahead), already rounded the radio way by [RJWriter.spokenTime] ("coming up to half past five").
+     */
+    fun timeCheck(now: LocalDateTime, spoken: String, partOfDay: String) =
+        "When you're on air it'll be $spoken on ${now.format(DateTimeFormatter.ofPattern("EEEE", Locale.US))} " +
+            "$partOfDay. You may give a quick time check if it fits naturally: use that wording (or something " +
+            "just as loose), never a more exact time."
 
     fun partOfDay(now: LocalDateTime, partOfDay: String) =
         "It's ${now.format(DateTimeFormatter.ofPattern("EEEE", Locale.US))} $partOfDay (background only: " +

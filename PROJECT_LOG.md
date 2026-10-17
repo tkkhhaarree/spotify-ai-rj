@@ -475,6 +475,11 @@ Secrets go in a local `.env` file that is **never committed**.
 - **Cloud / Play Store discussion:**
   - **Spotify is the blocker for a public app:** development mode caps an app at 25 users, extended access is now for organisations, and the developer policy (as I recall it) forbids overlapping or mixing Spotify audio with other audio. Spotify ships its own "DJ" instead.
   - **For personal use:** cloud TTS isn't needed. If phone lag gets worse, options are low-priority voicing threads, or the PC as the voice server.
+- **Time checks fixed (stale and too exact):**
+  - **Problem:** phone talk breaks are written ~2 min ahead, so "8:24" was said at 8:27.
+  - **Air time:** the writer now gets `on_air_in_s` (talk breaks: song end − now − the planned talk-over; drop-ins: the middle of the allowed window − current progress) and builds the time instruction for the moment the line airs.
+  - **Rounding in code:** Claude's own rounding was wrong ("gone half five" at 5:23), so `spoken_time()` / `spokenTime()` (PC + phone) rounds to the nearest quarter with radio wording: "coming up to half past five", "just gone eleven", "quarter to nine", "midnight". The prompt says to use that wording and never be more exact.
+  - **Check:** preview at 17:25 gave "It's coming up on half past five on a Saturday". Installed on the phone.
 
 ## 8. Learning notes (AI/ML voice)
 

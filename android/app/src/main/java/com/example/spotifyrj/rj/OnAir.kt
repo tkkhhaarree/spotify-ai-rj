@@ -177,7 +177,7 @@ class OnAir(
                         status("♪ ${track.name} — ${track.artists}")
                         RJ.moment.value = "This song's ending: ${kind.label}"
                         launch { prefetchNext() }
-                        if (kind == Moment.DROP_IN) planJob = async { planDropIn(track) }
+                        if (kind == Moment.DROP_IN) planJob = async { planDropIn(track, progressS) }
                         continue
                     }
 
@@ -244,7 +244,8 @@ class OnAir(
                         // Test mode prepares straight away and jumps once it's ready.
                         if (switchJob == null && switch == null && (remainingS <= talkBreakLeadS || jump)) {
                             switchJob = if (kind == Moment.TALK_BREAK) {
-                                async { prepareTalkBreak(track) }
+                                val songEndMs = SystemClock.elapsedRealtime() + (remainingS * 1000).toLong()
+                                async { prepareTalkBreak(track, songEndMs) }
                             } else {
                                 val n = identsPlayed++
                                 async { prepareIdent(idents, n) }
@@ -351,7 +352,7 @@ class OnAir(
     }
 
     /** Timed lyrics → Claude's pick → voiced line. */
-    private suspend fun planDropIn(track: Track): DropInResult = try {
+    private suspend fun planDropIn(track: Track, progressS: Double): DropInResult = try {
         val durationS = track.durationMs / 1000.0
         val found = lyrics.fetch(track)
         val lines = found.lines
@@ -366,7 +367,7 @@ class OnAir(
                 null
             }
             val t0 = SystemClock.elapsedRealtime()
-            val pick = writer.planDropIn(track, upcoming, Lyrics.endingExcerpt(lines, durationS))
+            val pick = writer.planDropIn(track, upcoming, Lyrics.endingExcerpt(lines, durationS), progressS)
             val planS = (SystemClock.elapsedRealtime() - t0) / 1000.0
             if (!pick.dropIn || pick.line.isEmpty()) {
                 DropInResult(null, pick.reason.ifEmpty { "nothing to say" })
@@ -388,8 +389,11 @@ class OnAir(
         DropInResult(null, "planning failed (${e.javaClass.simpleName})")
     }
 
-    /** A switchover link, timed to hit the post when we know where the next song's vocals start. */
-    private suspend fun prepareTalkBreak(track: Track): Switch? = try {
+    /**
+     * A switchover link, timed to hit the post when we know where the next song's vocals start.
+     * [songEndMs]: when the current song ends (elapsedRealtime), so the time check fits when it airs.
+     */
+    private suspend fun prepareTalkBreak(track: Track, songEndMs: Long): Switch? = try {
         val upcoming = api.queue().firstOrNull()
         if (upcoming == null) {
             log("talk break: nothing queued after this song")
@@ -401,7 +405,8 @@ class OnAir(
             val vocals = Lyrics.firstVocal(upLyrics.lines, upcoming.name, upcoming.mainArtist)
             if (vocals != null && vocals >= MIN_INTRO_S) {
                 val intro = minOf(vocals, MAX_INTRO_S)
-                val line = writer.writeLink(track, upcoming, introS = intro, totalS = TALK_OVER_A_S + intro)
+                val onAirInS = (songEndMs - SystemClock.elapsedRealtime()) / 1000.0 - TALK_OVER_A_S
+                val line = writer.writeLink(track, upcoming, introS = intro, totalS = TALK_OVER_A_S + intro, onAirInS = onAirInS)
                 val audio = voice.synth(line, host)
                 val speechS = audio.samples.size.toDouble() / audio.sampleRate
                 // Start so he finishes `intro` seconds after this song ends: song B starts by itself at
@@ -413,7 +418,8 @@ class OnAir(
                     prepS = (SystemClock.elapsedRealtime() - t0) / 1000.0,
                 )
             } else {
-                val line = writer.writeLink(track, upcoming)
+                val onAirInS = (songEndMs - SystemClock.elapsedRealtime()) / 1000.0 - talkOverS
+                val line = writer.writeLink(track, upcoming, onAirInS = onAirInS)
                 val audio = voice.synth(line, host)
                 Switch(
                     nextId = upcoming.id, line = line, audio = audio,

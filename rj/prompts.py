@@ -178,7 +178,10 @@ DROP_IN_SCHEMA = {
 
 # ── Shared per-request instructions ──────────────────────────────────────────
 
-TIME_CHECK = "Local time: {now:%A %I:%M %p}. You may give a quick time check if it fits naturally."
+# {spoken} is the time when the line will actually be heard (talk breaks are written a minute or two
+# ahead), already rounded the radio way by the writer ("coming up to half past five").
+TIME_CHECK = ("When you're on air it'll be {spoken} on {now:%A} {part_of_day}. You may give a quick time check if it "
+              "fits naturally: use that wording (or something just as loose), never a more exact time.")
 PART_OF_DAY = ("It's {now:%A} {part_of_day} (background only: don't mention the time, the day, "
                "or the weekend this time).")
 
