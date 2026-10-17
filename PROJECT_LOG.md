@@ -542,6 +542,10 @@ Secrets go in a local `.env` file that is **never committed**.
   - **Preparation worked:** a 61s Neon News bulletin with 3 stories and Pune weather (the user's city setting) was prepared in 136s during the song before its slot.
   - **Lost to a restart:** the show was stopped and started before the bulletin aired, which dropped it. The user chose to keep it simple: no persistence across restarts, and no change to the debug trigger.
   - **Repeated joke:** Roxy's "I'll weep… I've got snacks" plea came back three times in a day, because the writer only showed her last 3 lines. Now `RECENT_LINES = 10` (PC + phone).
+- **First phone bulletin on air (Neon News, 64s, 3 stories, Pune weather):**
+  - **Bulletin:** prepared in 149s during the song before (right after that song's talk break was ready), and started on cue as song A ended.
+  - **Bug:** after ~62s with song A paused, **Spotify dropped the phone as its active player** ("Device not found" 404). The usual wake-up (transfer playback, retry) failed too, so the next song never started, and the listener had to press play.
+  - **Fix:** `onDevice` falls back to pressing the phone's own media key (`AudioManager.dispatchMediaKeyEvent`: NEXT, then PLAY). That reaches the local Spotify app directly, whatever Spotify's servers think. Station-ID jingles never hit this (their pause is only a few seconds).
 
 ## 8. Learning notes (AI/ML voice)
 

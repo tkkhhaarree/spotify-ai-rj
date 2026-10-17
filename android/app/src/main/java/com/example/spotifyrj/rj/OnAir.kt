@@ -2,6 +2,7 @@ package com.example.spotifyrj.rj
 
 import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import com.example.spotifyrj.spotify.Playback
 import com.example.spotifyrj.spotify.SpotifyApi
 import com.example.spotifyrj.spotify.SpotifyException
@@ -792,9 +793,9 @@ class OnAir(
                     }
                     if (changed) {
                         onDevice(deviceId, ::log) { api.seekToStart(it) }
-                        onDevice(deviceId, ::log) { api.play(it) }
+                        onDevice(deviceId, ::log, KeyEvent.KEYCODE_MEDIA_PLAY) { api.play(it) }
                     } else {
-                        onDevice(deviceId, ::log) { api.next(it) }
+                        onDevice(deviceId, ::log, KeyEvent.KEYCODE_MEDIA_NEXT) { api.next(it) }
                     }
                     // Learn how long starting song B takes on this network (smoothed), for next time.
                     val took = SystemClock.elapsedRealtime() - bringInStart
@@ -803,7 +804,7 @@ class OnAir(
                         "%.1fs before the RJ ends (took %dms to start)".format(Locale.US, playing.remainingMs() / 1000.0, took))
                     if (!changed) {
                         delay(400)
-                        if (api.playback()?.isPlaying != true) onDevice(deviceId, ::log) { api.play(it) }
+                        if (api.playback()?.isPlaying != true) onDevice(deviceId, ::log, KeyEvent.KEYCODE_MEDIA_PLAY) { api.play(it) }
                     }
                 } else {
                     log("RJ finishing; song A plays out and Spotify moves on by itself")
@@ -827,7 +828,7 @@ class OnAir(
             }
             // Never leave the music stopped after the RJ is done.
             if (paused && api.playback()?.isPlaying != true) {
-                onDevice(deviceId, ::log) { api.play(it) }
+                onDevice(deviceId, ::log, KeyEvent.KEYCODE_MEDIA_PLAY) { api.play(it) }
                 log("music wasn't playing after the RJ; resumed it")
             }
         } catch (e: CancellationException) {
@@ -835,7 +836,7 @@ class OnAir(
         } catch (e: Exception) {
             Log.e(TAG, "Transition failed", e)
             status("Transition hiccup: ${e.message?.lineSequence()?.firstOrNull()}")
-            if (paused) runCatching { onDevice(deviceId, ::log) { api.play(it) } }
+            if (paused) runCatching { onDevice(deviceId, ::log, KeyEvent.KEYCODE_MEDIA_PLAY) { api.play(it) } }
             if (e is SpotifySessionExpired) throw e
         }
     }
@@ -844,15 +845,32 @@ class OnAir(
      * Runs a Spotify playback command. If Spotify says there's no active device (a paused phone
      * can drop out after a moment), wake our phone back up as the player and retry on it.
      */
-    private suspend fun onDevice(deviceId: String?, log: (String) -> Unit, command: suspend (String?) -> Unit) {
+    /**
+     * A Spotify command; if Spotify has dropped the phone as its player (it does after a long pause, e.g. a
+     * minute-long news bulletin), wake it up and retry. If that fails too, press [mediaKey] on the phone itself:
+     * that reaches the local Spotify app directly, whatever Spotify's servers think.
+     */
+    private suspend fun onDevice(
+        deviceId: String?, log: (String) -> Unit, mediaKey: Int? = null, command: suspend (String?) -> Unit,
+    ) {
         try {
             command(null)
         } catch (e: SpotifyException) {
             if (!e.isNoActiveDevice || deviceId == null) throw e
             log("Spotify dropped the phone as the active player; waking it up")
-            api.transferTo(deviceId)
-            delay(300)
-            command(deviceId)
+            try {
+                api.transferTo(deviceId)
+                delay(300)
+                command(deviceId)
+            } catch (e2: SpotifyException) {
+                if (mediaKey == null) throw e2
+                log("Spotify still can't find the phone; pressing the phone's media key instead")
+                voice.mediaKey(mediaKey)
+                if (mediaKey != KeyEvent.KEYCODE_MEDIA_PLAY) {
+                    delay(800)
+                    voice.mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY) // make sure it actually plays
+                }
+            }
         }
     }
 

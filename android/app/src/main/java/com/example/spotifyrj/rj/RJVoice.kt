@@ -205,6 +205,13 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
         return FloatArray(samples.size) { samples[it] * gain }
     }
 
+    /** Presses a media key (e.g. KeyEvent.KEYCODE_MEDIA_NEXT) for whichever media app is active: Spotify. */
+    fun mediaKey(code: Int) {
+        val am = context.getSystemService(AudioManager::class.java)
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+    }
+
     /** Plays the audio and waits until it finishes (used by the test button, with the unsaved boost). */
     suspend fun play(audio: GeneratedAudio, boostDb: Float = settings.voiceBoostDb) {
         val playing = Playing(audio, dip = true, delayMs = 0, boostDb = boostDb)
