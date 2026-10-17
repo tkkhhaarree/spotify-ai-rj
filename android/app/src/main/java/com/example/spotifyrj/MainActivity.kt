@@ -168,7 +168,10 @@ fun PlayerScreen(activity: ComponentActivity, auth: SpotifyAuth, api: SpotifyApi
     val onAir by RJ.onAir.collectAsState()
     val showStatus by RJ.status.collectAsState()
     if (onAir) {
-        Button(onClick = { RJService.stop(activity) }) { Text("Stop RJ") }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { RJService.stop(activity) }) { Text("Stop RJ") }
+            OutlinedButton(onClick = { RJ.requestSkip() }) { Text("Skip RJ") }
+        }
     } else {
         Button(onClick = {
             if (!voice.isInstalled) error = "Voice model not on the phone yet (copy it over USB)."

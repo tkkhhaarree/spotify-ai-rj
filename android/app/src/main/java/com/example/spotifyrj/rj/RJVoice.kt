@@ -138,6 +138,21 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
         }
     }
 
+    /**
+     * The station's news bulletin jingles (assets/news/<station>_{intro,separator,outro}.wav, made by
+     * `jingle.py --news --use`) as name -> (audio, channels); null if any is missing.
+     */
+    fun newsPieces(station: StationInfo): Map<String, Pair<GeneratedAudio, Int>>? {
+        val slug = station.name.lowercase().replace(" ", "_")
+        return listOf("intro", "separator", "outro").associateWith { name ->
+            try {
+                readWav(context.assets.open("news/${slug}_$name.wav").use { it.readBytes() })
+            } catch (e: Exception) {
+                return null
+            }
+        }
+    }
+
     /** A 16-bit PCM WAV file: walks the chunks for "fmt " (channels, rate) and "data". */
     private fun readWav(bytes: ByteArray): Pair<GeneratedAudio, Int> {
         val buf = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
@@ -236,7 +251,7 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
             .build()
         private val track: AudioTrack
         private val enhancer: LoudnessEnhancer?
-        private val endsAt: Long // SystemClock.elapsedRealtime()
+        private var endsAt: Long // SystemClock.elapsedRealtime()
 
         init {
             val samples = audio.samples
@@ -273,6 +288,7 @@ class RJVoice(private val context: Context, private val settings: RJSettings) {
 
         fun stop() {
             if (stopped) return
+            endsAt = SystemClock.elapsedRealtime()
             stopped = true
             track.stop()
             enhancer?.release()

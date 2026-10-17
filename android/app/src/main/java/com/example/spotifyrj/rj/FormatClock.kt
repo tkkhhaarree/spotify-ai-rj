@@ -6,6 +6,7 @@ enum class Moment(val label: String) {
     STATION_ID("station ID"),
     TALK_BREAK("talk break"),
     DROP_IN("drop-in"),
+    NEWS("news bulletin"), // not in the format clock: scheduled about once every Station.NEWS_EVERY songs
 }
 
 /**

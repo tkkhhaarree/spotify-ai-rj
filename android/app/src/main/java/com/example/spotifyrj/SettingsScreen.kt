@@ -15,6 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -145,6 +146,29 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
                     "drop-ins over chants, station IDs at big mood changes, straight when songs flow. The mix above " +
                     "still holds. Takes effect the next time the RJ starts.",
                 style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        Section("News")
+        key(generation) {
+            var newsOn by remember { mutableStateOf(settings.news) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Switch(checked = newsOn, onCheckedChange = {
+                    newsOn = it
+                    settings.news = it
+                })
+                Text("News bulletins", style = MaterialTheme.typography.bodyLarge)
+            }
+            Text(
+                "About once every ${Station.NEWS_EVERY} songs: real music and celebrity news in the host's own words, " +
+                    "with the weather now and then. Prepared a song ahead (voicing it keeps the phone busy for a " +
+                    "minute or two). Skip any RJ moment from the notification or the main screen.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            var city by remember { mutableStateOf(settings.weatherCity) }
+            OutlinedTextField(
+                value = city, onValueChange = { city = it; settings.weatherCity = it },
+                label = { Text("Weather city") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
         }
 

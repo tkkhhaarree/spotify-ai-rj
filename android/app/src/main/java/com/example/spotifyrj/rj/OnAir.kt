@@ -57,6 +57,16 @@ class OnAir(
     /** Who's hosting this show: picked in Settings, fixed until the show stops (their idents are voiced at the start). */
     val host: Host = settings.currentHost
 
+    /** News bulletins (Backstage Bulletin / Neon News), prepared a full song ahead. */
+    private val news = News(writer, voice, settings)
+    @Volatile private var songsSinceNews = 0
+
+    /** Debug (sent over USB, see RJService): make the next song's ending a news bulletin. */
+    fun newsSoon() {
+        songsSinceNews = Station.NEWS_EVERY
+        log("TEST: news bulletin requested; preparing it during this song")
+    }
+
     /** The station's jingles (name, audio, channels); none for a station without any. */
     private val jingles = voice.jingles(host.station)
 
@@ -131,6 +141,13 @@ class OnAir(
         // Program director mode: Claude picks which song gets what (the clock's round still sets the mix).
         val director = if (settings.programDirector) Director(writer, lyrics, clock, this) else null
         var deciding: Deferred<Pair<Moment, String>>? = null
+        // News: about once every Station.NEWS_EVERY songs. Voicing a bulletin takes the phone ~100 s, so it's
+        // prepared during the song before (once that song's own talk break or drop-in has been voiced).
+        val newsOn = settings.news && voice.newsPieces(host.station) != null
+        var bulletins = 0
+        var newsWanted = false
+        var newsJob: Deferred<News.Bulletin?>? = null
+        if (newsOn) log("news bulletin about once every ${Station.NEWS_EVERY} songs")
         var identsPlayed = 0
 
         var currentId: String? = null
@@ -178,6 +195,18 @@ class OnAir(
                         deciding?.cancel()
                         deciding = null
                         status("♪ ${track.name} — ${track.artists}")
+                        songsSinceNews++
+                        val bulletin = newsJob
+                        if (bulletin != null) {
+                            newsJob = null
+                            songsSinceNews = 0
+                            kind = Moment.NEWS
+                            log("♪ ${track.name} — ${track.artists} (${minSec(durationS)}) → ending: news bulletin")
+                            RJ.moment.value = "This song's ending: news bulletin"
+                            switchJob = async { bulletin.await()?.let(::newsSwitch) }
+                            continue
+                        }
+                        if (newsOn && songsSinceNews >= Station.NEWS_EVERY - 1) newsWanted = true
                         if (director != null) {
                             // Decided in the background; the moments below wait for it.
                             log("♪ ${track.name} — ${track.artists} (${minSec(durationS)}) → director deciding...")
@@ -275,7 +304,28 @@ class OnAir(
                     }
 
                     // ── Talk break / station ID ──
-                    if ((kind == Moment.TALK_BREAK || kind == Moment.STATION_ID) && !done) {
+                    // ── News: start preparing next song's bulletin once this song's own moment is voiced ──
+                    if (newsWanted && newsJob == null) {
+                        val ownReady = done || when (kind) {
+                            Moment.DROP_IN -> planJob == null
+                            Moment.TALK_BREAK -> switch != null
+                            else -> true
+                        }
+                        if (ownReady) {
+                            newsWanted = false
+                            val queue = try {
+                                api.queue()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                emptyList()
+                            }
+                            val withWeather = bulletins++ % 2 == 0 // weather on every other bulletin
+                            newsJob = async { prepareNews(queue.getOrNull(1), withWeather) }
+                        }
+                    }
+
+                    if ((kind == Moment.TALK_BREAK || kind == Moment.STATION_ID || kind == Moment.NEWS) && !done) {
                         // Test mode prepares straight away and jumps once it's ready.
                         if (switchJob == null && switch == null && (remainingS <= talkBreakLeadS || jump)) {
                             switchJob = if (kind == Moment.TALK_BREAK) {
@@ -302,6 +352,8 @@ class OnAir(
                                         "the end · $post (prepared in ${secs(s.prepS)})")
                                     RJ.moment.value = "Talk break, ${secs(s.speechS)}, starts ${secs(s.startBeforeEndS)} " +
                                         "before the end" + if (s.introS != null) " (hits the post)" else ""
+                                } else if (kind == Moment.NEWS) {
+                                    RJ.moment.value = "News bulletin, ${secs(s.speechS)}"
                                 } else {
                                     RJ.moment.value = "Station ID, ${secs(s.startBeforeEndS)} before the end"
                                 }
@@ -501,6 +553,30 @@ class OnAir(
         )
     }
 
+    /** Fetch, write, voice and wrap the bulletin ([upcoming] = the song after it; its artist may get a story). */
+    private suspend fun prepareNews(upcoming: Track?, withWeather: Boolean): News.Bulletin? = try {
+        val t0 = SystemClock.elapsedRealtime()
+        news.build(host, upcoming, withWeather).also { b ->
+            if (b == null) log("news bulletin: nothing to report this time")
+            else log("news bulletin ready: ${secs(b.audio.samples.size / 2.0 / b.audio.sampleRate)}, ${b.stories} " +
+                "stories (prepared in ${secs((SystemClock.elapsedRealtime() - t0) / 1000.0)}): ${b.script}")
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e(TAG, "Preparing the news bulletin failed", e)
+        log("news bulletin failed (${e.javaClass.simpleName})")
+        null
+    }
+
+    /** A bulletin as a handover: it plays between the songs, like a jingle. */
+    private fun newsSwitch(b: News.Bulletin) = Switch(
+        nextId = null, line = "[news] ${b.script}", audio = b.audio,
+        speechS = b.audio.samples.size.toDouble() / b.channels / b.audio.sampleRate,
+        startBeforeEndS = NEWS_OVER_A_S, overlapMs = NEWS_OVERLAP_MS, pauseSongA = true,
+        channels = b.channels, boostDb = null, // the voice's usual boost; News already scaled the jingles for it
+    )
+
     // ── Running the moments ─────────────────────────────────────────────────
 
     /** Dip the music, say the line over the song, bring the music back up. */
@@ -535,7 +611,14 @@ class OnAir(
                     voice.start(plan.audio, dip = false) // Spotify's own volume is already down
                 else -> voice.start(plan.audio, dip = true, delayMs = DIP_MS) // Android dips Spotify, then he talks
             }
-            playing.awaitEnd()
+            while (playing.remainingMs() > -200) {
+                if (RJ.takeSkip()) {
+                    playing.stop()
+                    log("drop-in skipped by the listener")
+                    break
+                }
+                delay(100)
+            }
             volume?.fade(1f, RISE_MS, 6)
         } finally {
             playing?.stop()
@@ -671,6 +754,15 @@ class OnAir(
                 var nextPoll = SystemClock.elapsedRealtime() + POLL_TALK_MS
                 while (playing.remainingMs() > overlapMs + if (s.pauseSongA || paused) startLatencyMs else 0) {
                     val now = SystemClock.elapsedRealtime()
+                    if (RJ.takeSkip()) { // the listener doesn't want this one: stop talking, on to the next song
+                        playing.stop()
+                        log("skipped by the listener")
+                        if (!paused) {
+                            api.pause()
+                            paused = true
+                        }
+                        break
+                    }
                     if (!s.pauseSongA || paused) {
                         // Song A plays out; Spotify starts song B by itself under his voice.
                     } else if (now >= songEnd - PAUSE_GUARD_MS) {
@@ -783,6 +875,8 @@ class OnAir(
         private const val MIN_INTRO_S = 1.5 // vocals sooner than this: a normal link instead
         private const val MAX_INTRO_S = 25.0 // treat longer instrumental intros as "talk over the first 25 s"
         private const val IDENT_OVER_A_S = 3.5 // station ident: start this long before the song ends (songs often fade out)
+        private const val NEWS_OVER_A_S = 1.5 // a bulletin starts just before song A ends (then it pauses)...
+        private const val NEWS_OVERLAP_MS = 1000L // ...and song B comes in under the outro jingle's ring-out
         private const val JINGLE_OVER_A_S = 1.5 // jingle: start just before song A ends (then it pauses)...
         private const val JINGLE_OVERLAP_MS = 1000L // ...and song B comes in under the jingle's ring-out
         private const val PRECISE_START_S = 2.0 // hand over to goOnAir this long early; it waits for the exact moment

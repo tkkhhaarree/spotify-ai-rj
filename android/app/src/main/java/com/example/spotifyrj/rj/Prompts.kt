@@ -298,6 +298,68 @@ object Prompts {
         "additionalProperties" to false,
     )
 
+    // ── News bulletin (see [News]) ──────────────────────────────────────────
+
+    val NEWS_GUIDE = """
+        This is a news and updates break between songs: a short segment in your own voice and personality, the
+        way a radio host does the entertainment news. Give it a little intro of your own (no need for a formal title).
+
+        Rules:
+        - Use ONLY the facts in the news items below. Don't add details, numbers, dates, names or quotes that aren't
+          there, and don't fill gaps from memory. If an item is vague, stay vague.
+        - You can mention where a story came from now and then ("Billboard's reporting that..."), but you don't have
+          to; it's a fun show, not a news bulletin. If you do name a source, use the right one for that item.
+        - Pick 1 to 3 items that this station's listeners would care about, and skip anything local or off-topic.
+          At most one story may be about the next song's artist (those items are marked "about ..."); the rest should
+          be general news from the station's world of music and celebrities.
+        - Lawsuits, arrests and legal trouble are fine to report: say what's alleged as alleged, never as proven. You
+          can be wry about a celebrity's situation, but never mock victims. Deaths and serious illness: respectful,
+          no jokes.
+        - Weather, if given: one quick line at most, in your style (not every time).
+        - Length: as long as the news deserves, from about 10 seconds (one quick item, 30-40 words) up to about
+          60 seconds (a fuller roundup, at most 200 words). Never longer.
+        - Retell it in your own words; don't read headlines out.
+
+        It airs in parts, between the bulletin's own intro and outro jingles: an opening (a line or two: hello, and
+        the weather if you use it), then each story as its own part (a short news chime plays between stories), then
+        a closing line that hands back to the music. The length limits are for all the parts together.
+    """.trimIndent()
+
+    fun newsWeather(weather: String) = "Weather for the listener's city (use it or skip it): $weather"
+    fun newsItems(items: List<String>) =
+        "News items (id, source, date, headline and the facts reported):\n" + items.joinToString("\n").ifEmpty { "(none)" }
+    fun newsNextArtist(artist: String) = "The next song's artist: $artist."
+    fun newsUpcoming(upcoming: String) = "The song coming up after this segment: $upcoming."
+
+    val NEWS_SCHEMA: Map<String, Any> = mapOf(
+        "type" to "object",
+        "properties" to mapOf(
+            "items" to mapOf("type" to "array", "items" to mapOf("type" to "string"), "description" to "Ids of the news items you used."),
+            "opening" to mapOf("type" to "string", "description" to "What you say first, after the intro jingle."),
+            "stories" to mapOf("type" to "array", "items" to mapOf("type" to "string"),
+                "description" to "One entry per story, exactly as you'll say it; a chime plays between them."),
+            "closing" to mapOf("type" to "string", "description" to "The line that hands back to the music."),
+            "seconds_estimate" to mapOf("type" to "number", "description" to "Roughly how long all the parts run when spoken."),
+        ),
+        "required" to listOf("items", "opening", "stories", "closing", "seconds_estimate"),
+        "additionalProperties" to false,
+    )
+
+    fun newsSearch(artists: String, today: String, days: Long) = """
+        Search the web for the latest news about any of these artists: $artists.
+
+        Report the stories you find, up to 3 per artist: music or celebrity news such as releases, tours, festival
+        bookings, awards, chart records, collaborations, public statements, lawsuits or legal news. Skip rumours from
+        unreliable sites, and prefer actual news articles over tag, topic or profile pages. Don't judge how recent a
+        story is: dates are checked afterwards against the search results
+        (today is $today; anything older than $days days is dropped), so copy each story's url exactly as it
+        appears in the results.
+
+        Reply with only a JSON array (no other text), one object per story:
+        [{"artist": "...", "headline": "...", "facts": "2-3 sentences, only what the sources say", "source": "publication name", "url": "..."}]
+        Reply with [] only if the searches found nothing about these artists.
+    """.trimIndent()
+
     /** If Claude declines a switchover request, the RJ still introduces the next song. */
     fun switchoverFallback(upcoming: String) = "Up next, $upcoming. Enjoy."
 }

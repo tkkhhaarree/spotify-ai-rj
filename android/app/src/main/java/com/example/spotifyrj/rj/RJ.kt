@@ -25,6 +25,21 @@ object RJ {
     /** The phone's output loudness, for loudness-aware dips (see [LevelMeter]). */
     val meter = LevelMeter()
 
+    @Volatile private var skipAt = 0L
+
+    /** The listener wants the RJ to stop talking (notification or main screen): on to the next song. */
+    fun requestSkip() {
+        skipAt = android.os.SystemClock.elapsedRealtime()
+    }
+
+    /** True once per skip request made in the last few seconds (an old tap doesn't skip a later moment). */
+    fun takeSkip(): Boolean {
+        val at = skipAt
+        if (at == 0L) return false
+        skipAt = 0L
+        return android.os.SystemClock.elapsedRealtime() - at < 10_000
+    }
+
     val onAir = MutableStateFlow(false)
     val status = MutableStateFlow("Off air")
 

@@ -200,6 +200,66 @@ class RJWriter(private val model: () -> String) {
         choice to json.optString("reason")
     }
 
+    // ── News bulletin (see [News]) ──────────────────────────────────────────
+
+    data class NewsParts(val opening: String, val stories: List<String>, val closing: String, val script: String)
+
+    /** The bulletin in the host's words, in parts (a chime plays between stories). */
+    fun writeNews(items: List<String>, weather: String?, nextArtist: String?, upcoming: String?): NewsParts {
+        val parts = mutableListOf(Prompts.NEWS_GUIDE)
+        parts += shared()
+        if (weather != null) parts += Prompts.newsWeather(weather)
+        parts += Prompts.newsItems(items)
+        if (nextArtist != null) parts += Prompts.newsNextArtist(nextArtist)
+        if (upcoming != null) parts += Prompts.newsUpcoming(upcoming)
+        parts += recentLines()
+        val format = BetaJsonOutputFormat.builder()
+            .schema(BetaJsonOutputFormat.Schema.builder()
+                .putAllAdditionalProperties(Prompts.NEWS_SCHEMA.mapValues { JsonValue.from(it.value) })
+                .build())
+            .build()
+        val response = ask(parts, BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.MEDIUM).format(format).build(), 4000L)
+        val json = JSONObject(response.text())
+        val stories = json.getJSONArray("stories").let { a -> (0 until a.length()).map { clean(a.getString(it)) } }
+            .filter { it.isNotBlank() }
+        val opening = clean(json.optString("opening"))
+        val closing = clean(json.optString("closing"))
+        val script = (listOf(opening) + stories + listOf(closing)).joinToString(" / ")
+        remember(script)
+        return NewsParts(opening, stories, closing, script)
+    }
+
+    /**
+     * A web search (Claude's server-side tool) for [prompt]: the reply text, and each search result's page age
+     * by url (so dates can be checked in code; the basic tool, which lets Claude see the results directly).
+     */
+    fun searchNews(prompt: String): Pair<String, Map<String, String>> {
+        val ages = mutableMapOf<String, String>()
+        var builder = MessageCreateParams.builder()
+            .model(model())
+            .maxTokens(8000L)
+            .addTool(com.anthropic.models.beta.messages.BetaWebSearchTool20250305.builder().maxUses(4L).build())
+            .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.MEDIUM).build())
+            .addBeta("server-side-fallback-2026-07-01")
+            .fallbacksDefault()
+            .addUserMessage(prompt)
+        var response: BetaMessage
+        var turns = 0
+        while (true) {
+            response = client.beta().messages().create(builder.build())
+            for (block in response.content()) {
+                val result = block.webSearchToolResult().orElse(null) ?: continue
+                if (result.content().isResultBlocks()) {
+                    for (r in result.content().asResultBlocks()) r.pageAge().orElse(null)?.let { ages[r.url()] = it }
+                }
+            }
+            // A long server-tool turn can pause; resume it.
+            if (response.stopReason().orElse(null) != BetaStopReason.PAUSE_TURN || ++turns >= 4) break
+            builder = builder.addMessage(response.toParam())
+        }
+        return response.text() to ages
+    }
+
     // ── Switchover link ─────────────────────────────────────────────────────
 
     /** A switchover link. With [introS]/[totalS], it's sized to finish as the next song's vocals start. */

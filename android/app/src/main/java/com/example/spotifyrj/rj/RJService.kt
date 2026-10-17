@@ -41,20 +41,24 @@ class RJService : Service() {
      */
     private val testReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            scope.launch { onAir?.testDropIn() }
+            if (intent.action == ACTION_TEST_NEWS) onAir?.newsSoon() else scope.launch { onAir?.testDropIn() }
         }
     }
 
     override fun onCreate() {
         super.onCreate()
         if (com.example.spotifyrj.BuildConfig.DEBUG) {
-            registerReceiver(testReceiver, android.content.IntentFilter(ACTION_TEST_DROPIN))
+            registerReceiver(testReceiver, android.content.IntentFilter(ACTION_TEST_DROPIN).apply { addAction(ACTION_TEST_NEWS) })
         }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SKIP) {
+            RJ.requestSkip()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             stopSelf()
             return START_NOT_STICKY
@@ -126,6 +130,9 @@ class RJService : Service() {
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(openApp)
             .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Skip", PendingIntent.getService(
+                this, 2, Intent(this, RJService::class.java).setAction(ACTION_SKIP), PendingIntent.FLAG_IMMUTABLE,
+            )).build())
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .build()
     }
@@ -138,7 +145,9 @@ class RJService : Service() {
         private const val CHANNEL_ID = "rj_on_air"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "com.example.spotifyrj.STOP"
+        private const val ACTION_SKIP = "com.example.spotifyrj.SKIP"
         private const val ACTION_TEST_DROPIN = "com.example.spotifyrj.TEST_DROPIN"
+        private const val ACTION_TEST_NEWS = "com.example.spotifyrj.TEST_NEWS"
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, RJService::class.java))

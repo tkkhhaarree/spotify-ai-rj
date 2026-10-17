@@ -84,6 +84,16 @@ class RJSettings(context: Context, file: String = "rj_settings") {
         get() = prefs.getBoolean("program_director", false)
         set(value) = prefs.edit().putBoolean("program_director", value).apply()
 
+    /** News bulletins (Backstage Bulletin / Neon News) about once every [Station.NEWS_EVERY] songs. */
+    var news: Boolean
+        get() = prefs.getBoolean("news", true)
+        set(value) = prefs.edit().putBoolean("news", value).apply()
+
+    /** City for the weather in news bulletins, e.g. "Beverly Hills, California". */
+    var weatherCity: String
+        get() = prefs.getString("weather_city", DEFAULT_CITY) ?: DEFAULT_CITY
+        set(value) = prefs.edit().putString("weather_city", value.ifBlank { DEFAULT_CITY }).apply()
+
     /** Which Claude model writes the links. */
     var model: String
         get() = prefs.getString("model", BuildConfig.RJ_MODEL) ?: BuildConfig.RJ_MODEL
@@ -118,6 +128,7 @@ class RJSettings(context: Context, file: String = "rj_settings") {
     companion object {
         const val DIP_ANDROID = "android"
         const val DIP_SPOTIFY = "spotify"
+        const val DEFAULT_CITY = "Beverly Hills, California"
 
         val MODELS = listOf(
             "claude-opus-5-5" to "Opus 5.5 (wittiest)",

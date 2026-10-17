@@ -21,6 +21,9 @@ object Station {
     /** One line in this many may have a (mild-to-moderate) swear word; the rest are told not to. */
     const val SWEAR_EVERY = 5
 
+    /** A news bulletin about once every this many songs (prepared a full song ahead; see [News]). */
+    const val NEWS_EVERY = 10
+
     /**
      * What happens at the end of each song (the "format clock"), as counts out of 10. Dealt from a
      * shuffled bag, so every 10 songs get exactly this mix without long streaks of one kind.

@@ -529,6 +529,15 @@ Secrets go in a local `.env` file that is **never committed**.
   - At most **one** story about the **next song's artist**, found by web search about that one artist only; the rest is general news from the station's feeds.
   - Repeats across bulletins are fine (slow news days), so there's no memory of used stories.
   - Claude (as the host) picks 1–3 stories from the feed items (newest 8 per feed, last 7 days) plus any next-artist story (dated in code, last 14 days).
+- **News bulletins on the phone (port of phase 2):**
+  - **`News.kt`:** RSS (XmlPullParser), Open-Meteo weather, next-artist web search via the Java SDK (`BetaWebSearchTool20250305`, results' `pageAge` → dates in code, `pause_turn` resumed), `RJWriter.writeNews` (parts) and assembly into one 44.1 kHz stereo clip. The voice is upsampled from 24 kHz. Jingles are scaled by 0.65 × 10^(−boost/20), because the clip plays with the voice's LoudnessEnhancer boost.
+  - **Pieces:** `assets/news/` (from `audio/news/` via the shared assets srcDir).
+  - **Scheduling:** about once every `Station.NEWS_EVERY = 10` songs.
+    - **Prepared a full song ahead (user):** it starts during the song before, once that song's own talk break or drop-in is voiced, so the single voice engine isn't contended.
+    - **At the next song change,** the bulletin takes that song's ending (`Moment.NEWS`), overriding the clock or director. It plays like a jingle: 1.5s before the end, song A pauses, song B comes in 1s before the outro ends. If it isn't ready, that song goes straight.
+  - **Skip:** a "Skip" action in the RJ notification and a "Skip RJ" button on the main screen (`RJ.requestSkip()`, honoured within 10s). It stops any talk break, ident, jingle, bulletin or drop-in and goes on to the next song. `Playing.stop()` now ends the clip's clock too.
+  - **Settings:** "News bulletins" on/off (default on) and "Weather city" (default "Beverly Hills, California").
+  - **Debug:** `adb shell am broadcast -a com.example.spotifyrj.TEST_NEWS` makes the next song's ending a bulletin.
 
 ## 8. Learning notes (AI/ML voice)
 
