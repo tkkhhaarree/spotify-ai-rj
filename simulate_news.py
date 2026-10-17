@@ -81,8 +81,16 @@ def main() -> None:
             i = by_id.get(iid)
             print(f"   used [{iid}] " + (f"{i.source}: {i.headline} ({i.url})" if i else "?? unknown id"))
         if voice:
-            audio, sr = voice.synth(seg["script"])
-            path = f"samples/news/{host.key}_{n}.wav"
+            jingles = news.pieces(host)
+            parts = [seg["opening"], *seg["stories"], seg["closing"]]
+            voiced = [voice.synth(t) for t in parts]
+            if jingles:
+                audio, sr = news.assemble(voiced, jingles)
+                path = f"samples/news/{host.key}_bulletin_{n}.wav"
+            else:
+                import numpy as np
+                audio, sr = np.concatenate([a for a, _ in voiced]), voiced[0][1]
+                path = f"samples/news/{host.key}_{n}.wav"
             sf.write(path, audio, sr)
             print(f"   voiced: {len(audio) / sr:.1f}s -> {path}")
         print()

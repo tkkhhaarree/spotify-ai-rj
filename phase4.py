@@ -12,6 +12,7 @@ Usage:
     python phase4.py           # play your playlist normally; the RJ follows along
     python phase4.py --jump    # test mode: skip ahead to each moment, then on to the next song
     python phase4.py --host pop  # Roxy on Neon 101.5 (default: --host rock, or RJ_HOST in .env)
+    python phase4.py --no-news   # no news bulletins (they're on when the station has its bulletin jingles)
     python phase4.py --director  # program director: Claude picks what each song ending gets (or RJ_DIRECTOR=1)
 """
 
@@ -28,7 +29,7 @@ from dotenv import load_dotenv
 
 import phase3
 from phase2 import next_in_queue
-from rj import hosts, lyrics, station
+from rj import hosts, lyrics, news, station
 from rj.director import Director, LABELS as DIRECTOR_LABELS
 from rj.format_clock import FormatClock
 from rj.spotify_client import SpotifyLoginExpired, describe, get_spotify
@@ -47,6 +48,12 @@ IDENT_OVER_A_S = 3.5  # station ident: start this long before the song ends (son
 # Program director mode: what can be prepared in time on the PC (Claude + Kokoro take a few seconds).
 DIRECTOR_MIN_TALK_BREAK_S = 45  # a talk break needs this much of the song left at its start
 DIRECTOR_MIN_DROP_IN_S = 25  # a drop-in needs this long before the end of its window
+# News bulletin (rj/news.py): about once every NEWS_EVERY songs, between songs like a jingle.
+NEWS_EVERY = 10
+NEWS_LEAD_S = 90  # start fetching, writing and voicing it this long before the song ends
+NEWS_MIN_LEFT_S = 100  # only give a song the bulletin if this much of it is left when it starts
+NEWS_OVER_A_S = 1.5  # the intro jingle starts this long before song A ends (then song A pauses)
+NEWS_OVERLAP_S = 1.0  # song B comes in under the outro jingle's ring-out
 JINGLE_OVER_A_S = 1.5  # jingle (it's music): start just before song A ends, then song A pauses...
 JINGLE_OVERLAP_S = 1.0  # ...and song B comes in under the jingle's last chord as it rings out
 JINGLE_GAIN = 0.65  # jingles are mastered loud (about 6 dB above a spoken ident); bring them into line
@@ -60,6 +67,7 @@ KIND_LABELS = {
     "station_id": "station ID",
     "talk_break": "talk break",
     "drop_in": "drop-in",
+    "news": "news bulletin",
 }
 
 
@@ -81,6 +89,18 @@ def prefetch_next(sp) -> None:
 
 
 # ── Preparing each kind of moment (runs in the background) ───────────────────
+
+def prepare_news(sp, writer: RJWriter, voice: RJVoice, host, track: dict, with_weather: bool) -> dict | None:
+    """The news bulletin: news + weather -> parts in the host's words -> voiced, wrapped in its jingles."""
+    queue = [t for t in sp.queue().get("queue", []) if t and t.get("type") == "track"]
+    t0 = time.monotonic()
+    seg = news.build_segment(writer, voice, host, [track] + queue, with_weather)
+    if not seg:
+        return None
+    upcoming = queue[0] if queue else None
+    return {**seg, "next_id": upcoming["id"] if upcoming else "", "start_before_end": NEWS_OVER_A_S,
+            "overlap": NEWS_OVERLAP_S, "pause_song_a": True, "prep_s": time.monotonic() - t0}
+
 
 def plan_drop_in(sp, writer: RJWriter, voice: RJVoice, track: dict, progress: float = 0.0) -> dict:
     """Timed lyrics → Claude's pick → voiced line."""
@@ -198,6 +218,11 @@ def main() -> None:
     if "--director" in sys.argv or os.environ.get("RJ_DIRECTOR") == "1":
         director = Director(writer, clock, min_talk_break_s=DIRECTOR_MIN_TALK_BREAK_S, min_drop_in_s=DIRECTOR_MIN_DROP_IN_S)
     idents_played = 0
+    # News bulletins: only if the station has its bulletin jingles (jingle.py --news --use), and not --no-news.
+    news_on = "--no-news" not in sys.argv and news.pieces(host) is not None
+    songs_since_news, bulletins = 0, 0
+    if news_on:
+        log(f"News bulletin about once every {NEWS_EVERY} songs (press S to skip anything the RJ says)")
     log("On air" + (" (test mode: jumping ahead to each moment)" if jump else "") + ". Ctrl+C to stop.\n")
 
     current_id = None
@@ -230,6 +255,9 @@ def main() -> None:
                         log(f"   director: {DIRECTOR_LABELS[kind]} ({why})")
                     else:
                         kind = clock.next()
+                    songs_since_news += 1
+                    if news_on and songs_since_news >= NEWS_EVERY and remaining >= NEWS_MIN_LEFT_S:
+                        kind, songs_since_news = "news", 0
                     plan_future = plan = switch_future = switch = None
                     done = jumped = False
                     hold_until, hold_next = hold_next, 0.0
@@ -286,14 +314,19 @@ def main() -> None:
                     continue
 
                 # ── Talk break / station ID ──
-                if kind in ("talk_break", "station_id") and not done:
+                if kind in ("talk_break", "station_id", "news") and not done:
                     if jump and not jumped and remaining > JUMP_TO_END_S and progress >= hold_until:
                         jumped = True
                         sp.seek_track(int((duration - JUMP_TO_END_S) * 1000))
                         log(f"   (jumped to {lyrics.mmss(duration - JUMP_TO_END_S)})")
                         continue
-                    if switch_future is None and remaining <= phase3.LEAD_SECONDS + 10:
-                        if kind == "talk_break":
+                    lead = NEWS_LEAD_S if kind == "news" else phase3.LEAD_SECONDS + 10
+                    if switch_future is None and remaining <= lead:
+                        if kind == "news":
+                            switch_future = worker.submit(prepare_news, sp, writer, voice, host, track,
+                                                          bulletins % 2 == 0)  # weather on every other one
+                            bulletins += 1
+                        elif kind == "talk_break":
                             switch_future = worker.submit(prepare_talk_break, sp, writer, voice, track,
                                                           time.monotonic() + remaining)
                         else:
@@ -305,6 +338,9 @@ def main() -> None:
                         except Exception as e:
                             log(f"   ⚠ couldn't prepare the {KIND_LABELS[kind]}: {type(e).__name__}")
                             switch = {"line": None}
+                        if switch.get("line") and kind == "news":
+                            log(f"   news bulletin ready: {switch['seconds']:.0f}s, {len(switch['items'])} stories "
+                                f"(prepared in {switch['prep_s']:.0f}s): {switch['line']}")
                         if switch.get("line") and kind == "talk_break":
                             post = (f"hits the post: next song's vocals at {switch['intro']:.1f}s"
                                     if switch.get("intro") else f"normal link ({switch.get('intro_note')})")

@@ -19,6 +19,7 @@ model). Midnight Amp gets rock (guitars), Neon gets pop (synths). Everything is 
 Usage:
     python jingle.py                # Midnight Amp jingles -> samples/jingles/ (to listen to)
     python jingle.py --host pop     # (same rock band, Roxy's station and voice)
+    python jingle.py --news         # the news segment's intro / separator / outro (Backstage Bulletin, Neon News)
     python jingle.py --use          # ...and put the picked ones (ON_AIR) on air: audio/jingles/ (PC show + phone app)
 """
 
@@ -646,6 +647,208 @@ def jingle_funk(voice: RJVoice, name: str, freq: str, tagline: str, **vox) -> np
     return trim_tail(m.render(), 0.5)
 
 
+# ── News segment pieces: intro, separator between stories, outro (bed comes later) ─────────────
+
+NEWS_NAMES = {"rock": "Backstage Bulletin", "pop": "Neon News"}
+
+
+def ticks(seconds: float, rate: float, pitch: float = 2400, gain: float = 1.0, grow: bool = True) -> np.ndarray:
+    """A news-wire "teletype" pulse: short clicky ticks at [rate] per second, getting louder if [grow]."""
+    n = int(seconds * SR)
+    out = np.zeros(n)
+    tick_n = int(0.018 * SR)
+    t = np.arange(tick_n) / SR
+    tick = (np.sin(2 * np.pi * pitch * t) * 0.6 + rng.standard_normal(tick_n) * 0.4) * np.exp(-t * 260)
+    k = 0
+    while True:
+        i = int(k / rate * SR)
+        if i + tick_n > n:
+            break
+        level = (0.35 + 0.65 * i / n) if grow else 1.0
+        accent = 1.0 if k % 4 == 0 else 0.6
+        out[i:i + tick_n] += tick * level * accent * gain
+        k += 1
+    return band(out, 600, 9000)
+
+
+def whoosh(seconds: float = 0.6, rising: bool = True) -> np.ndarray:
+    """A swept noise "whoosh": a band of noise sliding up (or down) and swelling, built in short chunks."""
+    n = int(seconds * SR)
+    noise = rng.standard_normal(n)
+    out = np.zeros(n)
+    chunk = int(0.03 * SR)
+    for i in range(0, n, chunk):
+        x = i / n
+        pos = x if rising else 1 - x
+        centre = 300 * (40 ** pos)  # 300 Hz -> 12 kHz
+        seg = band(noise[i:i + 2 * chunk], centre / 2, centre * 2)[:chunk]
+        out[i:i + len(seg)] += seg * np.sin(np.pi * x)  # swell in and out
+    return out / (np.abs(out).max() + 1e-9)
+
+
+def short_cut(x: np.ndarray, seconds: float = 1.6, fade: float = 0.35) -> np.ndarray:
+    """Cut a sting to [seconds], fading out the last [fade] seconds (a separator must be quick)."""
+    x = x[:int(seconds * SR)].copy()
+    n = min(int(fade * SR), len(x))
+    x[-n:] *= np.linspace(1, 0, n)[:, None]
+    return x
+
+
+# News-bulletin instruments: these should sound like a real news sting, not like the station jingles.
+
+NEWS_BPM = 132
+NEWS_BEAT = 60 / NEWS_BPM
+# Minor-key news cadence (i - VI - V) per station: (chord notes, ostinato root). Rock darker and lower.
+NEWS_KEYS = {
+    "rock": {"i": (146.83, 174.61, 220.00), "VI": (116.54, 146.83, 174.61), "V": (110.00, 138.59, 164.81),
+             "root": 73.42, "major": (146.83, 185.00, 220.00)},          # D minor, ends on D major
+    "pop": {"i": (164.81, 196.00, 246.94), "VI": (130.81, 164.81, 196.00), "V": (123.47, 155.56, 185.00),
+            "root": 82.41, "major": (164.81, 207.65, 246.94)},           # E minor, ends on E major
+}
+
+
+def brass(notes, seconds: float, swell: float = 0.08) -> np.ndarray:
+    """A synth-brass chord: detuned saws whose tone opens up as the note swells in (a fanfare stab)."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    x = sum(_saw(f * d, n) for f in notes for d in (0.997, 1.003))
+    dark, bright = band(x, 80, 900), band(x, 80, 4500)
+    env = np.minimum(t / swell, 1.0)
+    out = dark * (1 - env * 0.7) + bright * env * 0.7
+    out *= np.minimum(t / swell, 1.0) * _env(n, 0.005, 0.25)
+    return out / (np.abs(out).max() + 1e-9)
+
+
+def string_stab(freq: float, seconds: float = 0.12) -> np.ndarray:
+    """One short staccato string note (the urgent repeated pulse under a news intro)."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    x = _saw(freq, n) * 0.7 + _saw(freq * 1.004, n) * 0.5
+    return band(x, 180, 3500) * np.exp(-t * 22) * _env(n, 0.004, 0.02)
+
+
+def timpani(freq: float = 65.0, seconds: float = 1.4) -> np.ndarray:
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    f = freq * (1 + 0.04 * np.exp(-t * 18))  # the head's pitch settles after the strike
+    tone = np.sin(2 * np.pi * np.cumsum(f) / SR) + 0.35 * np.sin(2 * np.pi * np.cumsum(f * 1.5) / SR)
+    thump = band(rng.standard_normal(n), 60, 900) * np.exp(-t * 40) * 0.4
+    return (tone * np.exp(-t * 2.6) + thump) * _env(n, 0.002, 0.1)
+
+
+def beep(freq: float = 1100.0, seconds: float = 0.07) -> np.ndarray:
+    """A clean Morse / teletype beep."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    return np.sin(2 * np.pi * freq * t) * _env(n, 0.004, 0.006)
+
+
+def chime(freq: float, seconds: float = 1.6) -> np.ndarray:
+    """A soft news chime (round sine with a few harmonics), the 'ba-dum' between stories."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    x = np.sin(2 * np.pi * freq * t) + 0.3 * np.sin(4 * np.pi * freq * t) * np.exp(-t * 4) \
+        + 0.12 * np.sin(6 * np.pi * freq * t) * np.exp(-t * 6)
+    return x * np.exp(-t * 2.2) * _env(n, 0.003, 0.08)
+
+
+def cymbal_swell(seconds: float) -> np.ndarray:
+    """A reversed cymbal: swells up into the hit."""
+    c = crash()[:int(seconds * SR)]
+    return c[::-1] * 1.2
+
+
+def morse(m: Mix, t: float, pattern: str = "-.-. ..", freq: float = 1100.0, unit: float = 0.07, gain: float = 0.25):
+    """Morse-style beeps from [t]: '.' short, '-' long, ' ' gap. Returns when it ends."""
+    for sym in pattern:
+        if sym == ".":
+            m.layer(t, beep(freq, unit), gain); t += unit * 2
+        elif sym == "-":
+            m.layer(t, beep(freq, unit * 3), gain); t += unit * 4
+        else:
+            t += unit * 2
+    return t
+
+
+def news_intro(voice: RJVoice, key: str, name: str, **vox) -> np.ndarray:
+    """Morse beeps -> an urgent staccato string pulse with timpani over a minor cadence, a reversed cymbal
+    swelling into a brass + timpani hit, and the bulletin's name over the ring-out. About 5 s."""
+    k = NEWS_KEYS[key]
+    b = NEWS_BEAT
+    m = Mix(10, 1.4)
+    start = morse(m, 0.0, "-.-. ..", freq=1100 if key == "rock" else 1320) + 0.05
+    # One bar of sixteenth-note string pulse: i i | VI V (pulse on the root, octave jumps on the beat)
+    chords = ["i", "i", "VI", "V"]
+    for beat in range(4):
+        chord = k[chords[beat]]
+        for sixteenth in range(4):
+            note = chord[0] / 2 * (2 if sixteenth == 0 else 1)
+            m.layer(start + (beat + sixteenth / 4) * b, string_stab(note), 0.34 + 0.05 * beat)
+        if beat % 2 == 0:
+            m.drum(start + beat * b, timpani(k["root"] * (1 if beat < 2 else 1.5)), 0.7 if key == "rock" else 0.45)
+        if beat >= 2:
+            m.layer(start + beat * b, brass(k[chords[beat]], 1 * b, swell=0.2), 0.25)
+    hit = start + 4 * b
+    m.layer(hit - 1.2, cymbal_swell(1.2), 0.5)
+    m.layer(hit, brass(k["i"], 4 * b, swell=0.04), 0.6)
+    m.drum(hit, timpani(k["root"], 2.0), 1.0)
+    m.drum(hit, crash(), 0.35)
+    m.say(hit + 0.1, trim(imaging_voice(voice, f"{name}.", **vox)))
+    return short_cut(trim_tail(m.render(), 0.7), 5.5, 0.8)
+
+
+def news_separator(key: str) -> np.ndarray:
+    """Between stories: a two-tone news chime ('ba-dum', a rising fourth) over a soft timpani tap."""
+    k = NEWS_KEYS[key]
+    m = Mix(4, 1.4)
+    top = k["i"][2] * 4  # high, clear
+    m.layer(0.0, chime(top * 0.75), 0.35)
+    m.layer(0.22, chime(top), 0.35)
+    m.drum(0.0, timpani(k["root"], 1.0), 0.35)
+    return short_cut(m.render(), 1.5, 0.45)
+
+
+def news_outro(key: str) -> np.ndarray:
+    """Close of the bulletin: one bar of the pulse, then the cadence resolves to a major brass chord."""
+    k = NEWS_KEYS[key]
+    b = NEWS_BEAT
+    m = Mix(8, 1.4)
+    for beat in range(2):
+        chord = k["VI"] if beat < 1 else k["V"]
+        for sixteenth in range(4):
+            m.layer((beat + sixteenth / 4) * b, string_stab(chord[0] / 2 * (2 if sixteenth == 0 else 1)), 0.35)
+    m.layer(1 * b, brass(k["V"], 1 * b, swell=0.2), 0.3)
+    m.layer(2 * b - 0.9, cymbal_swell(0.9), 0.4)
+    m.layer(2 * b, brass(k["major"], 4 * b, swell=0.04), 0.6)
+    m.drum(2 * b, timpani(k["root"], 2.0), 1.0 if key == "rock" else 0.7)
+    m.layer(2 * b, chime(k["major"][2] * 4, 2.0), 0.15)
+    return short_cut(trim_tail(m.render(), 0.8), 3.5, 1.0)
+
+
+def rock_news_intro(voice: RJVoice) -> np.ndarray:
+    return news_intro(voice, "rock", NEWS_NAMES["rock"])
+
+
+def rock_news_separator() -> np.ndarray:
+    return news_separator("rock")
+
+
+def rock_news_outro() -> np.ndarray:
+    return news_outro("rock")
+
+
+def pop_news_intro(voice: RJVoice, **vox) -> np.ndarray:
+    return news_intro(voice, "pop", NEWS_NAMES["pop"], **vox)
+
+
+def pop_news_separator() -> np.ndarray:
+    return news_separator("pop")
+
+
+def pop_news_outro() -> np.ndarray:
+    return news_outro("pop")
+
+
 # The jingles picked for air (user): `--use` writes only these to audio/jingles/.
 ON_AIR = {"rock": ("slam", "chug"), "pop": ("zap", "bounce")}
 
@@ -663,9 +866,18 @@ def main() -> None:
         voice = RJVoice(host.voice, host.voice_speed * 0.92, host.voice_pitch * 0.92)
         vox = {}
     out = "audio/jingles" if "--use" in sys.argv else "samples/jingles"
+    if "--news" in sys.argv and "--use" in sys.argv:
+        out = "audio/news"  # kept apart from audio/jingles, or the station-ID rotation would pick them up
     os.makedirs(out, exist_ok=True)
     slug = s.name.lower().replace(" ", "_")
-    if host.key == "pop":
+    if "--news" in sys.argv:  # the news segment's pieces: intro, separator, outro
+        if host.key == "pop":
+            jingles = [("news_intro", lambda: pop_news_intro(voice, **vox)),
+                       ("news_separator", pop_news_separator), ("news_outro", pop_news_outro)]
+        else:
+            jingles = [("news_intro", lambda: rock_news_intro(voice)),
+                       ("news_separator", rock_news_separator), ("news_outro", rock_news_outro)]
+    elif host.key == "pop":
         jingles = [
             ("drop", lambda: jingle_drop(voice, s.name, s.frequency_spoken, **vox)),
             ("bounce", lambda: jingle_bounce(voice, s.name, s.frequency_spoken, s.taglines[0], **vox)),
@@ -677,11 +889,11 @@ def main() -> None:
             ("slam", lambda: jingle_slam(voice, s.name, s.frequency_spoken)),
             ("chug", lambda: jingle_chug(voice, s.name, s.frequency_spoken, s.taglines[0])),
         ]
-    if "--use" in sys.argv:  # only the ones picked for air
+    if "--use" in sys.argv and "--news" not in sys.argv:  # only the ones picked for air
         jingles = [(label, make) for label, make in jingles if label in ON_AIR[host.key]]
     for label, make in jingles:
         audio = make()
-        path = f"{out}/{slug}_{label}.wav"
+        path = f"{out}/{slug}_{label.replace('news_', '') if out == 'audio/news' else label}.wav"
         sf.write(path, audio, SR)
         print(f"{path}  ({len(audio) / SR:.1f}s)")
 

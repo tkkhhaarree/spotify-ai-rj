@@ -512,6 +512,18 @@ Secrets go in a local `.env` file that is **never committed**.
   - **Writer:** host persona + `NEWS_GUIDE` (only facts from the items, never from memory; 1–3 items; alleged stays alleged; deaths respectful; skip politics and religion; 10–60s), JSON output {items, seconds_estimate, script}.
   - **Checks:** a manual fact check found every detail in the sources. An early run credited Rolling Stone for a Billboard item, and a political Nicki Minaj story slipped in; both rules were tightened. Credits were then made optional (user).
   - **Samples:** segments of 30–51s voiced in `samples/news/`. Roxy (weather): "Beverly Hills is overcast and a toasty twenty-six degrees, so the sun's hiding but your outfit doesn't have to". Mike: Iron Maiden scrapping their 2027 hiatus, "retirement is just a rumor with a good publicist".
+- **News bulletins on the PC show (phase 2):**
+  - **Bulletin jingles (`jingle.py --news`), with parody names from the user:** "Backstage Bulletin" (Mike) and "Neon News" (Roxy).
+    - **First attempt:** too much like the station jingles. The user wanted real news-bulletin sound.
+    - **Rebuilt with new synthesized instruments:** staccato strings, synth brass that opens up as it swells, timpani with a settling pitch, Morse beeps, a two-tone news chime, and a reversed-cymbal swell.
+    - **The pieces:** intro (Morse → 1 bar of 16th-note string pulse over i–VI–V with timpani and brass → cymbal swell into a brass + timpani hit → the name, 5.5s), separator (rising two-tone chime over a timpani tap, 1.5s), outro (pulse → resolves to a major chord, 3.5s). Rock is in D minor and darker; pop is in E minor and brighter.
+    - **Files:** stored in `audio/news/<station>_{intro,separator,outro}.wav`, kept apart from `audio/jingles/` so the station-ID rotation doesn't pick them up.
+  - **Writer:** returns parts {opening, stories[], closing}. `news.assemble()` builds intro → opening → story → chime → story … → closing → outro (jingles at ×0.65, 0.25s breaths), and `news.build_segment()` does fetch → write → voice → assemble.
+  - **`phase4.py`:**
+    - **Rate:** a "news" moment about once every `NEWS_EVERY = 10` songs (only if at least 100s of the song is left at its start), overriding the clock or director for that song. It's prepared 90s before the end.
+    - **Placement:** like a jingle: it starts 1.5s before song A ends, song A pauses, and song B comes in under the outro's ring-out. Weather is on every other bulletin; `--no-news` turns bulletins off.
+  - **Skip (`phase3.skip_pressed`, Windows `msvcrt`):** press **S** in the console during any RJ moment to stop the voice and go straight to the next song.
+  - **Assembled samples (`samples/news/*_bulletin_*.wav`):** Mike 56–67s (Iron Maiden, a respectful Glenn Hughes heart-surgery story, Grohl and Smear with the Pretty Reckless); Roxy 61–75s. One Roxy bulletin went all-David Guetta from the artist search, at 204 words, just over the 200-word limit.
 
 ## 8. Learning notes (AI/ML voice)
 

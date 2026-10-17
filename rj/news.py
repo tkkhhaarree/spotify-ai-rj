@@ -210,7 +210,8 @@ def weather(city: str | None = None) -> str | None:
 
 def write_segment(writer: RJWriter, items: list[NewsItem], weather_line: str | None,
                   queue_artists: list[str], upcoming: str | None) -> dict:
-    """The RJ's news & updates segment: {"items": [ids used], "script": ..., "seconds_estimate": ...}."""
+    """The RJ's news & updates segment: {"items": [ids], "opening", "stories": [...], "closing", "script"}
+    ("script" is all the parts joined, for logs)."""
     parts = [prompts.NEWS_GUIDE, *writer._shared()]
     if weather_line:
         parts.append(prompts.NEWS_WEATHER.format(weather=weather_line))
@@ -224,5 +225,77 @@ def write_segment(writer: RJWriter, items: list[NewsItem], weather_line: str | N
         "type": "json_schema", "schema": prompts.NEWS_SCHEMA}}, max_tokens=4000)
     seg = json.loads("".join(b.text for b in response.content if b.type == "text"))
     from rj.writer import _clean as clean_line
-    seg["script"] = clean_line(seg["script"])
+    seg["opening"] = clean_line(seg["opening"])
+    seg["closing"] = clean_line(seg["closing"])
+    seg["stories"] = [clean_line(x) for x in seg["stories"] if x.strip()]
+    seg["script"] = " / ".join([seg["opening"], *seg["stories"], seg["closing"]])
+    writer.history.append(seg["script"])
     return seg
+
+
+# ── On air: the bulletin's jingles around the voiced parts ───────────────────
+
+NEWS_DIR = "audio/news"
+JINGLE_GAIN = 0.65  # like the station jingles: mastered loud, brought into line with the voice
+GAP_S = 0.25  # breath between a jingle and the voice
+
+
+def pieces(host) -> dict | None:
+    """The station's bulletin jingles {"intro", "separator", "outro": (stereo audio, sample rate)}, made by
+    `jingle.py --news --use`; None if any is missing (then there's no news on this station)."""
+    import soundfile as sf
+    slug = host.station.name.lower().replace(" ", "_")
+    out = {}
+    for name in ("intro", "separator", "outro"):
+        path = f"{NEWS_DIR}/{slug}_{name}.wav"
+        if not os.path.exists(path):
+            return None
+        audio, sr = sf.read(path, dtype="float32")
+        out[name] = (audio * JINGLE_GAIN, sr)
+    return out
+
+
+def assemble(voiced: list, jingles: dict):
+    """intro, opening, story 1, chime, story 2, ..., closing, outro: one stereo clip at the jingles' rate.
+    [voiced] = [(audio, sr) for opening, *stories, closing]."""
+    import numpy as np
+    sr = jingles["intro"][1]
+
+    def stereo(audio, rate):
+        if rate != sr:
+            n = int(len(audio) * sr / rate)
+            audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio)
+        audio = np.asarray(audio, dtype=np.float32)
+        return audio if audio.ndim == 2 else np.stack([audio, audio], axis=1)
+
+    gap = np.zeros((int(GAP_S * sr), 2), dtype=np.float32)
+    opening, *stories, closing = [stereo(a, r) for a, r in voiced]
+    clip = [stereo(*jingles["intro"]), gap, opening, gap]
+    for i, story in enumerate(stories):
+        if i:
+            clip += [gap, stereo(*jingles["separator"]), gap]
+        clip.append(story)
+    clip += [gap, closing, gap, stereo(*jingles["outro"])]
+    return np.concatenate(clip), sr
+
+
+def build_segment(writer: RJWriter, voice, host, tracks: list[dict], with_weather: bool) -> dict | None:
+    """Everything for one bulletin: fetch news (feeds + web search about the queue's artists) and the
+    weather, write it in parts, voice each part, and wrap it in the bulletin's jingles.
+    Returns {"line", "audio", "sr", "items", "seconds"}, or None if there's no news or no jingles."""
+    jingles = pieces(host)
+    if not jingles:
+        return None
+    pool = feed_items(host.key)
+    artists = list(dict.fromkeys(t["artists"][0]["name"] for t in tracks[:6]))
+    try:
+        pool = artist_items(writer, artists[:5]) + pool
+    except Exception:
+        pass  # the feeds are enough
+    if not pool:
+        return None
+    upcoming = f'"{tracks[1]["name"]}" by {tracks[1]["artists"][0]["name"]}' if len(tracks) > 1 else None
+    seg = write_segment(writer, pool, weather() if with_weather else None, artists, upcoming)
+    voiced = [voice.synth(text) for text in [seg["opening"], *seg["stories"], seg["closing"]]]
+    audio, sr = assemble(voiced, jingles)
+    return {"line": seg["script"], "audio": audio, "sr": sr, "items": seg["items"], "seconds": len(audio) / sr}

@@ -23,6 +23,7 @@ import os
 import sys
 import time
 
+import sounddevice as sd
 import spotipy
 from dotenv import load_dotenv
 
@@ -88,6 +89,18 @@ def prepare(sp, writer: RJWriter, voice: RJVoice, track: dict):
     return {"next_id": upcoming["id"], "line": line, "audio": audio, "sr": sr}
 
 
+def skip_pressed() -> bool:
+    """True if S was pressed in the console since the last check (Windows; elsewhere never)."""
+    try:
+        import msvcrt
+    except ImportError:
+        return False
+    pressed = False
+    while msvcrt.kbhit():
+        pressed = msvcrt.getwch().lower() == "s" or pressed
+    return pressed
+
+
 def on_air(sp, voice: RJVoice, prepared: dict, playback: dict, already_changed: bool = False,
            overlap: float | None = None, pause_song_a: bool = True) -> None:
     """Talk over the end of the current song and bring in the next one under the last few words.
@@ -114,6 +127,14 @@ def on_air(sp, voice: RJVoice, prepared: dict, playback: dict, already_changed: 
         overlap = OVERLAP if overlap is None else overlap
         while voice_end - time.monotonic() > overlap:
             now = time.monotonic()
+            if skip_pressed():  # the listener doesn't want this one: stop talking, on to the next song
+                sd.stop()
+                print("   (skipped)")
+                voice_end = now
+                if not paused:
+                    sp.pause_playback()
+                    paused = True
+                break
             if not pause_song_a:
                 pass  # let song A finish and song B start by itself (e.g. timed to hit the post)
             elif not paused and now >= song_end - PAUSE_GUARD:

@@ -276,7 +276,11 @@ Rules:
 - Weather, if given: one quick line at most, in your style (not every time).
 - Length: as long as the news deserves, from about 10 seconds (one quick item, 30-40 words) up to about
   60 seconds (a fuller roundup, at most 200 words). Never longer.
-- Retell it in your own words; don't read headlines out. End by handing back to the music."""
+- Retell it in your own words; don't read headlines out.
+
+It airs in parts, between the bulletin's own intro and outro jingles: an opening (a line or two: hello, and
+the weather if you use it), then each story as its own part (a short news chime plays between stories), then
+a closing line that hands back to the music. The length limits are for all the parts together."""
 
 NEWS_WEATHER = "Weather for the listener's city (use it or skip it): {weather}"
 NEWS_ITEMS = "News items (id, source, date, headline and the facts reported):\n{items}"
@@ -287,10 +291,13 @@ NEWS_SCHEMA = {
     "type": "object",
     "properties": {
         "items": {"type": "array", "items": {"type": "string"}, "description": "Ids of the news items you used."},
-        "seconds_estimate": {"type": "number", "description": "Roughly how long the script runs when spoken."},
-        "script": {"type": "string", "description": "Exactly what you'll say on air."},
+        "opening": {"type": "string", "description": "What you say first, after the intro jingle."},
+        "stories": {"type": "array", "items": {"type": "string"},
+                    "description": "One entry per story, exactly as you'll say it; a chime plays between them."},
+        "closing": {"type": "string", "description": "The line that hands back to the music."},
+        "seconds_estimate": {"type": "number", "description": "Roughly how long all the parts run when spoken."},
     },
-    "required": ["items", "seconds_estimate", "script"],
+    "required": ["items", "opening", "stories", "closing", "seconds_estimate"],
     "additionalProperties": False,
 }
 
