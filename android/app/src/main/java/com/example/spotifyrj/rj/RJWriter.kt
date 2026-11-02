@@ -82,8 +82,10 @@ class RJWriter(private val model: () -> String) {
             parts += if (linesSaid % host.petNameEvery == 0) Prompts.PET_NAME_OK else Prompts.PET_NAME_NONE
         }
         // Offset from the pet-name lines, so the one cheeky line doesn't get both.
-        val swearOk = linesSaid % Station.SWEAR_EVERY == Station.SWEAR_EVERY / 2
-        parts += if (swearOk) Prompts.SWEAR_OK else Prompts.SWEAR_NONE
+        val every = host.swearEvery
+        if (every > 0) { // 0 = not rationed: the personality decides
+            parts += if (linesSaid % every == every / 2) Prompts.SWEAR_OK else Prompts.SWEAR_NONE
+        }
         linesSaid++
         return parts
     }

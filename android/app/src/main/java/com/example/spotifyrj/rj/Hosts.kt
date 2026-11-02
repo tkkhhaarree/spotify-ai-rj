@@ -25,6 +25,8 @@ data class Host(
     val station: StationInfo,
     /** Pet names for the listener ("babe", "darling"...) are allowed on one line in this many (0 = not managed). */
     val petNameEvery: Int = 0,
+    /** Swearing allowed on one line in this many (the rest are told not to); 0 = not rationed (the personality decides). */
+    val swearEvery: Int = Station.SWEAR_EVERY,
 )
 
 object Hosts {
@@ -85,7 +87,34 @@ object Hosts {
         petNameEvery = 6,
     )
 
-    val ALL = listOf(ROCK, POP)
+    private val HIPHOP_TAGLINES = listOf("Low and slow, all night long.", "West Coast to the bone.", "Keep it locked, keep it low.")
+
+    /** The West Coast hip hop host (am_adam, deeper): Big Smoke, a GTA San Andreas homage (personal use only). */
+    val HIPHOP = Host(
+        key = "hiphop",
+        rjName = "Big Smoke",
+        speaker = 11, // am_adam
+        defaultSpeed = BuildConfig.RJ_HIPHOP_VOICE_SPEED,
+        pitch = BuildConfig.RJ_HIPHOP_VOICE_PITCH,
+        station = StationInfo(
+            name = "Lowrider",
+            frequency = "104.7 FM",
+            frequencySpoken = "one-oh-four point seven",
+            format = "West Coast hip hop, from the old-school classics and G-funk to today's West Coast",
+            taglines = HIPHOP_TAGLINES,
+            idents = idents("Lowrider", "one-oh-four point seven", HIPHOP_TAGLINES, listOf(
+                "You're locked in to {name}, {freq}. {t0}",
+                "It's your boy Big Smoke, and you're rolling with {name}, {freq}. {t1}",
+                "Lean back and ride with it. This is {name}, {freq}.",
+                "{name}, {freq}. {t2} Don't touch that dial.",
+                "Still cruising? Me too. You're on {name}, {freq}.",
+                "This is {name}, {freq}, keeping it West Coast, one classic at a time.",
+            )),
+        ),
+        swearEvery = 0, // no rationing (user): swears as freely as his style calls for
+    )
+
+    val ALL = listOf(ROCK, POP, HIPHOP)
 
     fun get(key: String): Host = ALL.firstOrNull { it.key == key } ?: ROCK
 }

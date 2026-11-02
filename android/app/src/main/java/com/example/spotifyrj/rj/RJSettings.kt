@@ -18,7 +18,7 @@ class RJSettings(context: Context, file: String = "rj_settings") {
     /** Extra loudness for the RJ, in dB, applied with Android's LoudnessEnhancer (compress + boost). */
     var voiceBoostDb: Float by FloatPref("voice_boost_db", 8f)
 
-    /** Which RJ hosts the show ([Hosts]): "rock" (RJ Mike) or "pop" (Roxy). Applies from the next show. */
+    /** Which RJ hosts the show ([Hosts]): "rock" (RJ Mike), "pop" (Roxy) or "hiphop" (Big Smoke). Applies from the next show. */
     var host: String
         get() = prefs.getString("host", BuildConfig.RJ_HOST) ?: BuildConfig.RJ_HOST
         set(value) = prefs.edit().putString("host", value).apply()

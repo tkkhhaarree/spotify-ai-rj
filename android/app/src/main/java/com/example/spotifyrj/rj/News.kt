@@ -60,7 +60,7 @@ class News(private val writer: RJWriter, private val voice: RJVoice, private val
     fun feedItems(hostKey: String, maxPerFeed: Int = 8): List<Item> {
         val now = ZonedDateTime.now()
         val items = mutableListOf<Item>()
-        for ((source, url) in FEEDS.getValue(hostKey)) {
+        for ((source, url) in FEEDS[hostKey].orEmpty()) { // a station without feeds has no general news
             val xml = try {
                 get(url)
             } catch (e: Exception) {

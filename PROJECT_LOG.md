@@ -546,6 +546,15 @@ Secrets go in a local `.env` file that is **never committed**.
   - **Bulletin:** prepared in 149s during the song before (right after that song's talk break was ready), and started on cue as song A ended.
   - **Bug:** after ~62s with song A paused, **Spotify dropped the phone as its active player** ("Device not found" 404). The usual wake-up (transfer playback, retry) failed too, so the next song never started, and the listener had to press play.
   - **Fix:** `onDevice` falls back to pressing the phone's own media key (`AudioManager.dispatchMediaKeyEvent`: NEXT, then PLAY). That reaches the local Spotify app directly, whatever Spotify's servers think. Station-ID jingles never hit this (their pause is only a few seconds).
+- **Phone reinstalled (Nov 2):** the user had uninstalled the app, which also deleted its Kokoro model under `Android/data/…/files/kokoro/`. Re-downloaded `kokoro-multi-lang-v1_0` (350 MB) and pushed `model.onnx`, `voices.bin`, `tokens.txt`, `lexicon-us-en.txt` and `espeak-ng-data/`. MIUI blocked the first `adb install` ("Install canceled by user") until the on-phone "Install via USB" prompt was accepted.
+- **Third host: Big Smoke on Lowrider 104.7 FM (West Coast hip hop, old school through today):**
+  - **Name:** the user's pick, a GTA San Andreas homage, for personal use only.
+  - **Voice audition (`voice_audition.py --set westcoast`):** 17 candidates. The user picked **am_adam at pitch 0.90 and speed 1.12** (the deeper take, then +15% faster). Kokoro has no ethnicity or accent controls, so the persona lives in the writing.
+  - **Persona:** studied from GTA V's West Coast Classics (DJ Pooh) and Radio Los Santos (Big Boy) lines, in our own words. Music-nerd nuggets (year, album, producer, samples, sales), classics and OG respect while loving the new West Coast, crew talk ("y'all", "my man", "your boy Big Smoke"), plays on titles, lowrider and street culture, sly humour, "rest in peace" for artists who've passed.
+  - **Boundaries:** the user wanted none. Drug jokes are allowed and swearing isn't rationed (`Host.swear_every = 0`, PC + phone). The N-word stays out (my call). Slang is written in normal spelling, because the TTS mangles phonetic spellings, and the facts-only rule is kept.
+  - **Drop-in topics:** a music nugget, shout-outs to the lowriders, OGs and night shift, the tease, playing on the title, neighbourhood jokes, or whatever feels natural.
+  - **Previews and a live PC test:** most trivia was right (Regulate samples "I Keep Forgettin'", Warren G is Dre's stepbrother, Westside Connection's line-up). There were 2 slips: "Gin and Juice" called the lead single, and "The Next Episode" said to close *2001*.
+  - **Phone:** speaker **11** (am_adam, an exact vector match), BuildConfig `RJ_HIPHOP_VOICE_SPEED/PITCH`, the same personality text, host picker. No jingles or news for Lowrider yet (spoken idents only; `News.FEEDS` lookup made safe for stations without feeds).
 
 ## 8. Learning notes (AI/ML voice)
 

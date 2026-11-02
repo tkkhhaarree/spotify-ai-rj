@@ -40,6 +40,8 @@ android {
         buildConfigField("float", "RJ_ROCK_VOICE_PITCH", "${env("RJ_ROCK_VOICE_PITCH", "1.0")}f")
         buildConfigField("float", "RJ_POP_VOICE_SPEED", "${env("RJ_POP_VOICE_SPEED", "1.08")}f")
         buildConfigField("float", "RJ_POP_VOICE_PITCH", "${env("RJ_POP_VOICE_PITCH", "1.04")}f")
+        buildConfigField("float", "RJ_HIPHOP_VOICE_SPEED", "${env("RJ_HIPHOP_VOICE_SPEED", "1.12")}f")
+        buildConfigField("float", "RJ_HIPHOP_VOICE_PITCH", "${env("RJ_HIPHOP_VOICE_PITCH", "0.90")}f")
         // Normal-link transition timing, shared with phase3.py (defaults for the Settings screen).
         buildConfigField("float", "RJ_TALK_OVER_SECONDS", "${env("RJ_TALK_OVER_SECONDS", "11")}f")
         buildConfigField("float", "RJ_OVERLAP_SECONDS", "${env("RJ_OVERLAP_SECONDS", "5")}f")
