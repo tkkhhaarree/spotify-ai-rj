@@ -37,6 +37,9 @@ class Host:
     # managed), and even then only if it really adds something. Left to themselves, chatty hosts use
     # one in every line.
     pet_name_every: int = 0
+    # Swearing allowed on one line in this many (the rest are told not to); 0 = not rationed: the
+    # personality decides (Big Smoke).
+    swear_every: int = 5
 
 
 def _env(host: str, name: str, default: str) -> str:
@@ -54,6 +57,7 @@ def _idents(name: str, spoken: str, t: tuple[str, ...], lines: list[str]) -> tup
 
 
 _ROCK_TAGLINES = ("Loud after dark.", "The amps stay warm all night.", "Rock 'n' roll, after hours.")
+_HIPHOP_TAGLINES = ("Low and slow, all night long.", "West Coast to the bone.", "Keep it locked, keep it low.")
 _POP_TAGLINES = ("After-hours pop.", "The night's still young.", "Pop for the after party.")
 
 HOSTS = {
@@ -109,6 +113,32 @@ HOSTS = {
             ]),
         ),
         pet_name_every=6,  # kept rare on purpose (user): one line in 6 at most
+    ),
+    # The West Coast hip hop host (user's pick of name; a GTA San Andreas homage, personal use only).
+    # Deep Adam, 10% deeper, 1.12x (user's audition pick).
+    "hiphop": Host(
+        key="hiphop",
+        rj_name="Big Smoke",
+        voice=_env("hiphop", "VOICE", "am_adam"),
+        voice_speed=float(_env("hiphop", "VOICE_SPEED", "1.12")),
+        voice_pitch=float(_env("hiphop", "VOICE_PITCH", "0.90")),
+        model=_model("hiphop"),
+        station=Station(
+            name="Lowrider",
+            frequency="104.7 FM",
+            frequency_spoken="one-oh-four point seven",
+            format="West Coast hip hop, from the old-school classics and G-funk to today's West Coast",
+            taglines=_HIPHOP_TAGLINES,
+            idents=_idents("Lowrider", "one-oh-four point seven", _HIPHOP_TAGLINES, [
+                "You're locked in to {name}, {freq}. {t0}",
+                "It's your boy Big Smoke, and you're rolling with {name}, {freq}. {t1}",
+                "Lean back and ride with it. This is {name}, {freq}.",
+                "{name}, {freq}. {t2} Don't touch that dial.",
+                "Still cruising? Me too. You're on {name}, {freq}.",
+                "This is {name}, {freq}, keeping it West Coast, one classic at a time.",
+            ]),
+        ),
+        swear_every=0,  # no rationing (user): swears as freely as his style calls for
     ),
 }
 

@@ -132,8 +132,10 @@ class RJWriter:
             ok = self.lines_said % self.host.pet_name_every == 0
             parts.append(prompts.PET_NAME_OK if ok else prompts.PET_NAME_NONE)
         # Offset from the pet-name lines, so the one cheeky line doesn't get both.
-        swear_ok = self.lines_said % station.SWEAR_EVERY == station.SWEAR_EVERY // 2
-        parts.append(prompts.SWEAR_OK if swear_ok else prompts.SWEAR_NONE)
+        every = self.host.swear_every
+        if every:  # 0 = not rationed: the personality decides
+            swear_ok = self.lines_said % every == every // 2
+            parts.append(prompts.SWEAR_OK if swear_ok else prompts.SWEAR_NONE)
         self.lines_said += 1
         return parts
 

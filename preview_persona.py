@@ -4,6 +4,7 @@ voice them, and save them. No Spotify needed.
 Usage:
     python preview_persona.py --host pop            # Roxy -> samples/persona/pop_*.wav
     python preview_persona.py --host rock           # RJ Mike (Michael's voice)
+    python preview_persona.py --host hiphop         # Big Smoke on Lowrider 104.7
     python preview_persona.py --host pop --no-voice # text only (faster)
 """
 
@@ -22,6 +23,15 @@ def track(name: str, artist: str, album: str, year: str) -> dict:
 
 
 SONG_RUNS = {
+    "hiphop": [
+        track("It Was a Good Day", "Ice Cube", "The Predator", "1992"),
+        track("Nuthin' But A \"G\" Thang", "Dr. Dre", "The Chronic", "1992"),
+        track("Gin and Juice", "Snoop Dogg", "Doggystyle", "1993"),
+        track("Regulate", "Warren G", "Regulate... G Funk Era", "1994"),
+        track("California Love", "2Pac", "All Eyez on Me", "1996"),
+        track("Hate It or Love It", "The Game", "The Documentary", "2005"),
+        track("Alright", "Kendrick Lamar", "To Pimp a Butterfly", "2015"),
+    ],
     "pop": [
         track("Toxic", "Britney Spears", "In the Zone", "2003"),
         track("Umbrella", "Rihanna", "Good Girl Gone Bad", "2007"),
