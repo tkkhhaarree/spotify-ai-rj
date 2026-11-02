@@ -5,6 +5,7 @@ Usage:
     python voice_audition.py --set pop        # the pop host's candidates -> samples/pop/*.wav
     python voice_audition.py --set pop --play # also plays each one
     python voice_audition.py --set pop_high   # brighter, higher-pitched pop takes -> samples/pop_high/*.wav
+    python voice_audition.py --set westcoast  # the West Coast hip hop host's candidates -> samples/westcoast/*.wav
 """
 
 import os
@@ -54,6 +55,31 @@ SETS = {
         },
     ),
 }
+
+# The old-school West Coast hip hop host: deep, smooth, laid-back. Kokoro has no ethnicity or accent
+# setting, so these are its American male voices (minus Michael, who is RJ Mike), deeper takes and blends;
+# the persona itself comes from the writing.
+SETS["westcoast"] = (
+    "What's good, night owls, you're locked in with your boy on the late shift, keeping it West Coast all night long. "
+    "That right there was some real G-funk, the kind you play with the windows down and the bass all the way up. "
+    "Now we're sliding back to ninety-two for a straight-up classic, so lean back and stay smooth.",
+    {
+        "01_onyx": ("am_onyx", 1.0, 1.0),
+        "02_fenrir": ("am_fenrir", 1.0, 1.0),
+        "03_echo": ("am_echo", 1.0, 1.0),
+        "04_eric": ("am_eric", 1.0, 1.0),
+        "05_puck": ("am_puck", 1.0, 1.0),
+        "06_adam": ("am_adam", 1.0, 1.0),
+        "07_liam": ("am_liam", 1.0, 1.0),
+        "08_santa": ("am_santa", 1.0, 1.0),
+        "09_onyx_deep": ("am_onyx", 0.98, 0.94),
+        "10_fenrir_deep": ("am_fenrir", 0.98, 0.94),
+        "11_onyx_fenrir": ("am_onyx:60,am_fenrir:40", 1.0, 0.96),
+        "12_onyx_echo": ("am_onyx:50,am_echo:50", 1.0, 0.95),
+        "13_fenrir_puck": ("am_fenrir:60,am_puck:40", 1.02, 0.97),
+        "14_onyx_santa": ("am_onyx:70,am_santa:30", 0.98, 0.95),
+    },
+)
 
 # Brighter, higher-pitched takes on the pop candidates (pitch > 1 raises it): +8% and +14%.
 _POP_LINE, _ = SETS["pop"]
