@@ -80,6 +80,7 @@ SETS["westcoast"] = (
         "14_onyx_santa": ("am_onyx:70,am_santa:30", 0.98, 0.95),
         "15_adam_deep": ("am_adam", 0.98, 0.94),
         "16_adam_deeper": ("am_adam", 0.97, 0.90),
+        "17_adam_deeper_faster": ("am_adam", 1.12, 0.90),  # 16, 15% faster (user)
     },
 )
 
