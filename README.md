@@ -9,7 +9,8 @@ It runs on a **Windows PC** (Python) and as an **Android app** (Kotlin) on the p
 your normal Spotify app; the RJ controls it through the Spotify Web API and plays its voice alongside.
 
 A personal hobby and learning project about AI voice. Everything that happened, with the reasoning and
-measurements, is in [PROJECT_LOG.md](PROJECT_LOG.md).
+measurements, is in [PROJECT_LOG.md](PROJECT_LOG.md). How it all works (architecture, code flow,
+design decisions, with diagrams) is in [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
 
 ## The hosts
 
