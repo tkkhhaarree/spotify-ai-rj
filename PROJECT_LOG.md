@@ -1,98 +1,145 @@
 # Spotify AI RJ — Project Log
 
-A personal app that plays music from Spotify and, between songs, has an AI radio jockey (RJ) say a few lines: witty, funny, or setting the mood for the next track, the way a human radio host does.
+A personal app that plays music from Spotify and, between songs and over song endings, has an AI radio jockey
+(RJ) talk: witty links, music trivia, station IDs and jingles, and news bulletins, the way a real radio host
+does. Built for fun and to learn how AI voice applications work. The quick overview and setup are in
+[README.md](README.md). This log is the full story.
 
 **Goals**
-1. Make listening more fun with RJ-style commentary between songs.
-2. Learn how AI voice applications work: LLMs for writing the script, text-to-speech (TTS), voice cloning, and latency/streaming.
+1. Make listening more fun with RJ-style radio between and over songs.
+2. Learn how AI voice applications work: LLMs for the script, text-to-speech, voice design, timing and latency,
+   and running models on a phone.
+
+**Where it stands (Nov 3, 2026):** three hosts on three stations, on the PC and on an Android phone:
+- **RJ Mike** on Midnight Amp 98.8 (classic rock),
+- **Roxy** on Neon 101.5 (pop),
+- **Big Smoke** on Lowrider 104.7 (West Coast hip hop).
+
+The show has a format clock, talk breaks that hit the post, drop-ins over hooks, station IDs with synthesized
+jingles, news bulletins with weather, and an optional LLM program director.
 
 ---
 
-## 1. How it works (high level)
+## 1. How it works
 
 ```
- ┌──────────────┐   now playing / next in queue   ┌──────────────┐
- │  Spotify API │ ──────────────────────────────▶ │  RJ Engine   │
- │ (playback)   │ ◀── pause / volume / resume ─── │  (our app)   │
- └──────────────┘                                 └──────┬───────┘
-                                                         │ song info + context
-                                                         ▼
-                                                 ┌──────────────┐
-                                                 │ LLM (Claude) │  writes a 10–20s RJ line
-                                                 └──────┬───────┘
-                                                        │ text
-                                                        ▼
-                                                 ┌──────────────┐
-                                                 │     TTS      │  turns the text into voice audio
-                                                 └──────┬───────┘
-                                                        │ audio
-                                                        ▼
-                                                  Speakers 🎙️
+ Spotify app (PC or phone) ◀── play / pause / next / volume ── RJ show loop (phase4.py / OnAir.kt)
+        │ now playing + queue                                        │
+        └──────────────────────────────▶ format clock / director ────┤ what this song's ending gets
+                                                                     │
+   LRCLIB timed lyrics ─────────────────────────────────────────────▶│ where the vocals start, which hooks
+   RSS feeds, web search, Open-Meteo ───────────────────────────────▶│ news and weather
+                                                                     ▼
+                                                  Claude (Sonnet 5.5): the line, in the host's persona
+                                                                     ▼
+                                                  Kokoro TTS (local): the voice, with the host's pitch and speed
+                                                                     ▼
+                                          played over / between the songs, Spotify dipped underneath
 ```
 
-The loop for each song transition:
-1. Watch playback. When the current track is about 30s from ending, read the **next track** from the queue.
-2. Ask the LLM for a short RJ line covering the song that's ending and the one coming up.
-3. Turn the line into audio with TTS **before** the song ends, so there is no awkward gap.
-4. At the transition, fade the volume down or pause, play the RJ clip, then resume. Later we can try talking over the intro, the way real RJs do.
+At each song change the show decides what the song's **ending** gets:
 
-## 2. Spotify constraints you should know up front
+| Moment | What happens | How it's timed |
+|---|---|---|
+| Straight | nothing; the next song follows | — |
+| Station ID | a spoken ident, or a jingle on every other ID | idents start 3.5s before the end; jingles play between the songs (song A pauses, song B comes in under the jingle's ring-out) |
+| Talk break | the RJ introduces the next song | starts so the last word lands as the next song's vocals begin ("hitting the post"), from timed lyrics; a normal link if the next song sings straight away |
+| Drop-in | a short line over a chorus or chant near the end | Claude picks the moment from the timed lyrics; the music dips under the voice (loudness-aware on the phone) |
+| News | a bulletin: intro jingle, stories split by chimes, outro | about 1 in 10 songs, between songs like a jingle; prepared a full song ahead on the phone |
 
-| Constraint | What it means for us |
+The mix comes from a **format clock**: in every 10 songs, 2 straight, 2 station IDs, 3 talk breaks and 3
+drop-ins, shuffled. In **program director** mode, Claude places those moments by looking at the songs.
+
+**Lines are prepared before their moment,** because writing and voicing take time:
+- **PC:** about 45s ahead.
+- **Phone:** talk breaks 2 minutes ahead (it voices at about 0.42× real time), and news a full song ahead.
+
+**Writing (Claude):**
+- **Prompts:** all prompt text is in one place per platform (`rj/prompts.py` and its mirror `Prompts.kt`). The
+  persona is identity + the host's personality + shared rules, plus one guide per kind of moment.
+- **Code-decided details:** station IDs, time checks, pet names and swearing are rationed in code, not left to
+  the model.
+
+## 2. Spotify constraints
+
+| Constraint | What it meant for us |
 |---|---|
-| **Spotify Premium is required** for playback control (play, pause, skip, volume) through the Web API and the Web Playback SDK. | Your account needs Premium. |
-| **We can't get the raw audio stream** (it's DRM-protected). | We can't mix the voice into the music ourselves. We control Spotify (pause, duck volume) and play our voice clip separately. |
-| **Several Web API endpoints are closed to new apps** (since Nov 2024): audio features (energy, danceability, valence), audio analysis, recommendations, related artists. | Mood and vibe have to come from track, artist, album, and year metadata plus what the LLM already knows about the song, not from Spotify's audio analysis. |
-| **Development Mode limits.** New apps run in dev mode with a small allow-list of users. Spotify tightened these rules again in 2025–26. | Fine for a personal app. Check the current limits on the developer dashboard when you register. |
-| **Redirect URIs can't use `localhost`.** You have to use a loopback IP such as `http://127.0.0.1:8888/callback`. | Use `127.0.0.1` when you register the app. |
-| **Auth flow:** use Authorization Code with PKCE (the implicit grant is deprecated). | Libraries like `spotipy` handle this for us. |
+| **Premium is required** for playback control. | Needed for the whole app. |
+| **No raw audio stream** (DRM). | We can't mix the voice into the music. We control Spotify (pause, dip, next) and play the voice separately: audio-focus ducking on the phone, Web API volume on the PC. |
+| **Audio features and analysis are closed to new apps** (403). | Song structure comes from **LRCLIB timed lyrics** in their place: where the vocals start, where the hooks are. |
+| **Development mode:** max 25 users; extended access is now for organisations; the developer policy forbids overlapping Spotify audio with other audio. | Fine for a personal app, but it rules out a public Play Store version on Spotify (see the Oct 17 notes). |
+| **Loopback redirect** `http://127.0.0.1:8888/callback`, PKCE auth. | `_ShowSafePKCE` (PC) and `SpotifyAuth.kt` (phone). |
+| **Playlist items come back under `item`** (not `track`); creating playlists needs `POST /me/playlists`. | Handled in `make_test_playlist.py` / `plan_dropins.py`. |
+| **The queue endpoint returns ~20 tracks**; the next 2–3 are reliable. | The director looks 4 handovers ahead. |
+| **After about a minute paused, Spotify drops the phone as its player** (404 "Device not found"). | A media-key fallback (press NEXT/PLAY on the phone itself) after long news bulletins. |
 
-Scopes we'll need: `user-read-playback-state`, `user-modify-playback-state`, `user-read-currently-playing`. Later, possibly `streaming` (Web Playback SDK) and `playlist-read-private`.
+## 3. Tech choices
 
-## 3. Tech choices (proposed)
-
-| Piece | Phase 1 choice | Why | Later / learning options |
-|---|---|---|---|
-| Language | **Python 3.11+** | Easiest path into ML and voice libraries | — |
-| Spotify control | **`spotipy`** controlling your normal Spotify app (desktop or phone) through Spotify Connect | No frontend to build; we focus on the RJ logic | Web Playback SDK in a browser UI, so the app *is* the player |
-| Script writer (LLM) | **Claude API** (Haiku for speed, Sonnet for wittier lines) | Good at short, in-character writing; knows a lot of music trivia | Prompt tuning, persona memory, local LLMs (Ollama) for comparison |
-| Voice (TTS) | Start with one **cloud TTS** (e.g. ElevenLabs or OpenAI TTS) for quality | Gets a great-sounding RJ quickly | **Local open-source TTS**: Piper (fast), Kokoro (small, good quality), XTTS-v2 / F5-TTS / Chatterbox (voice cloning). This is where most of the ML learning happens. |
-| Audio playback | `sounddevice` / `pygame` / `simpleaudio` | Plays the clip on your PC speakers | Streaming TTS playback to cut latency |
+| Piece | Choice | Why |
+|---|---|---|
+| Language | **Python 3.14** (PC), **Kotlin + Jetpack Compose** (Android) | Python for the ML and voice tools; a native app to run on the phone in the background |
+| Spotify control | **Web API**: `spotipy` on the PC, plain HTTP on the phone | Controls the normal Spotify app on any device; no player to build |
+| Writer (LLM) | **Claude Sonnet 5.5** (`RJ_MODEL`; Opus and Haiku selectable) | Witty, in character, knows music; structured JSON output for drop-ins, the director and news |
+| Voice (TTS) | **Kokoro 82M**, local: `kokoro-onnx` (PC), **sherpa-onnx** AAR (phone) | Free, private, good quality; voices can be blended; pitch done by resampling |
+| Timing data | **LRCLIB** timed lyrics, cached on disk | Replaces Spotify's closed audio analysis |
+| News | RSS feeds + Claude **web search** (`web_search_20250305`) + **Open-Meteo** weather | Free or cheap; dates checked in code from the search results' page age |
+| Jingles | **Synthesized from scratch** with numpy (`jingle.py`) | No samples or licences: Karplus–Strong guitars, supersaws, synth brass, timpani… |
+| Phone background | Foreground service + partial wake lock; Android audio focus for ducking; `LoudnessEnhancer` | Keeps the show alive with the screen off; radio-style dips |
 
 ## 4. Roadmap
 
-- **Phase 0: Setup** (see the checklist below)
-- **Phase 1: "Hello, Spotify."** Authenticate and print the current track and the queue. Play, pause, and skip from Python.
-- **Phase 2: "The RJ speaks (text)."** Detect song transitions and generate an RJ line with the LLM. Print it to the console.
-- **Phase 3: "The RJ speaks (voice)."** Add TTS. Pre-generate the clip, pause or duck Spotify, play the clip, resume.
-- **Phase 4: Make it feel like radio.** Volume ducking and talking over intros, RJ personas (chill late-night, hype morning show, Bollywood FM style…), not talking after every song (e.g. every 2–3 songs), time-of-day awareness, remembering what was already said.
-- **Phase 5: ML deep-dive.** Run a local TTS, compare quality and latency against the cloud option, try voice cloning on a voice you have rights to (e.g. your own), try fine-tuning, and add background "radio" sound effects or jingles.
-- **Phase 6: Proper UI (optional).** A web app with the Web Playback SDK, now-playing card, persona picker, and RJ transcript.
+**Done:**
+- [x] Phases 1–3: Spotify control, text links, voiced links.
+- [x] Phase 4, "make it feel like radio": the format clock; talk-overs that hit the post; drop-ins; idents and
+  jingles; time-of-day awareness; memory of recent lines.
+- [x] The Android app, with settings, loudness-aware dips and a Skip button.
+- [x] Three hosts with distinct voices and personas.
+- [x] News bulletins with weather.
+- [x] The LLM program director.
+- [x] TTS experiments: voice blends and pitch, and fp32 vs fp16 vs int8 (int8 turned out slower on this phone).
 
-## 5. Phase 0 checklist: what we need before coding
+**Ideas for next:**
+- [ ] Lowrider 104.7: G-funk station jingles, a news bulletin with a name, and hip hop news feeds.
+- [ ] Parody ad breaks, and call-ins from "listeners" in other Kokoro voices.
+- [ ] One shared prompt file for PC and phone (today the prompts are mirrored by hand).
+- [ ] Prompt caching for the persona prompts (cheaper, faster).
+- [ ] The PC as a voice server for the phone, to take load off the phone's CPU.
+- [ ] A voice built from the user's own recordings (the ethical way to learn voice cloning).
 
-- [ ] **Spotify Premium** account
-- [x] **Spotify Developer app** at <https://developer.spotify.com/dashboard>
-  - App name: e.g. "AI RJ"
-  - Redirect URI: `http://127.0.0.1:8888/callback`
-  - APIs used: Web API (+ Web Playback SDK later)
-  - Note the **Client ID** (and Client Secret)
-- [x] **Python 3.11+** installed (have 3.14.0)
-- [ ] **Anthropic API key** from <https://console.anthropic.com>
-- [ ] **TTS provider key** (pick one to start, e.g. ElevenLabs or OpenAI). Alternatively, start with a free local voice (Piper or Kokoro).
-- [x] **Git** installed (repo not initialised yet)
-- [ ] Decide: RJ language(s) and persona (English? Hindi/Hinglish? both?)
+## 5. Setup checklist
 
-Secrets go in a local `.env` file that is **never committed**.
+- [x] Spotify Premium and a developer app (Client ID, redirect `http://127.0.0.1:8888/callback`)
+- [x] Python 3.14 + `.venv` (`requirements.txt`); Kokoro files in `models/`
+- [x] Anthropic API key in `.env` (never committed)
+- [x] Git, with a private GitHub repo (`tkkhhaarree/spotify-ai-rj`)
+- [x] Android Studio (its JBR as `JAVA_HOME`), USB debugging, the phone's Kokoro model pushed to its app folder
+- [x] Hosts and personas decided (English, three stations)
 
 ## 6. Decisions log
 
 | Date | Decision | Reason |
 |---|---|---|
-| 2026-10-11 | Start with a Python CLI that controls the existing Spotify app instead of building a player UI | Fastest route to hearing the RJ; a UI can come later |
-| 2026-10-11 | Pre-generate RJ audio before the song ends | Avoids dead air while the LLM and TTS run |
-| 2026-10-11 | Write the RJ link ~30s before the song ends | Hides LLM latency; links stay in context of what's actually queued |
-| 2026-10-11 | Phase 1–5 use the **Web API only**; the Web Playback SDK comes in Phase 6 (web UI) | The Web API can read and control playback on any device from Python. The SDK only runs in a browser and is only needed if our app becomes the player itself. |
+| Oct 11 | Python CLI controlling the existing Spotify app, not a player UI | Fastest route to hearing the RJ |
+| Oct 11 | Pre-generate each line before its moment | No dead air while the LLM and TTS run |
+| Oct 11 | Web API only (no Web Playback SDK) | It controls any device; the SDK only runs in a browser |
+| Oct 11 | Local Kokoro TTS over a cloud TTS | Free, private, good enough, and the point was to learn |
+| Oct 12 | Android app with on-device Kokoro (sherpa-onnx) | Listen on the phone without the PC |
+| Oct 13 | Radio-style talk-over and a swell in place of pause-talk-resume | Sounded like real radio |
+| Oct 14 | A format clock (shuffle bag of moments) in place of talking after every song | Variety with an exact mix and no streaks |
+| Oct 14 | Timed lyrics (LRCLIB) for drop-ins and hitting the post | Spotify's audio analysis is closed to new apps |
+| Oct 15 | Loudness-aware dips via the phone's output meter | Quiet passages don't need a deep dip (recalibrated Oct 17) |
+| Oct 15 | Developer-side rates in code; voice and model in `.env`; user tunables in Settings | Clean split of who decides what |
+| Oct 16 | Second host Roxy (Neon 101.5); multi-host code | A new persona and station |
+| Oct 16 | Claude Sonnet 5.5 for the PC and phone | Good wit at lower cost and latency than Opus |
+| Oct 16 | Synthesized jingles (not samples or a music model) | No licences, no big installs; tuned by ear |
+| Oct 17 | Personas deepened from GTA hosts' styles, in our own words | Funnier, more distinctive hosts; no copied lines or real people imitated |
+| Oct 17 | Pet names and swearing rationed in code | Prompt-only "now and then" didn't hold (pet names in 6 of 6 lines) |
+| Oct 17 | int8 Kokoro tried on the phone, then switched off | Saves memory, but 2.6–4.1× slower on this CPU, and a talk break missed its slot |
+| Oct 17 | Time checks for when the line airs, rounded in code | Lines were written 2 min early, and Claude's own rounding was wrong |
+| Oct 17 | LLM program director, hybrid with the clock's quota and a code feasibility filter | Free choice talked on 18 of 19 handovers; the hybrid kept the mix and placed moments well |
+| Oct 17 | News bulletins: feeds + one next-artist story + weather, jingles per station | Real news in the host's words; 1 in 10 songs |
+| Oct 17 | No public / Play Store version | Spotify's limits and policy on overlapping audio |
+| Nov 2 | Third host Big Smoke (Lowrider 104.7), voice am_adam deep | West Coast hip hop station (user's pick, personal use) |
 
 ## 7. Progress log
 
@@ -558,9 +605,68 @@ Secrets go in a local `.env` file that is **never committed**.
 
 ## 8. Learning notes (AI/ML voice)
 
-*Fill in as we go. Topics to cover:*
-- How modern TTS works: text → phonemes/tokens → acoustic model → vocoder → waveform; newer models are end-to-end.
-- Zero-shot voice cloning versus fine-tuning on a speaker.
-- Latency: time-to-first-audio, streaming TTS.
-- Prosody and expressiveness: making the RJ sound excited, calm, or sarcastic.
-- Ethics: only clone voices you have permission to use.
+What this project taught, in short. The progress log above has the measurements.
+
+**How Kokoro TTS works**
+- **The pipeline:** text → phonemes (espeak-ng, plus a lexicon for English) → an 82M-parameter model that
+  predicts durations and acoustics → a built-in vocoder → waveform at 24 kHz.
+- **Voices are "style vectors":** one 256-number embedding per text length. Blending two voices is just a
+  weighted average of their vectors (`am_onyx:70,am_michael:30`). That's how we auditioned blends in seconds.
+- **No pitch control,** so pitch comes from resampling: stretch the waveform by 1/pitch (lower, and slower),
+  and ask Kokoro to speak faster by the same factor to cancel the slowdown.
+- **Speed isn't uniform:** +15% speed only shortened a line by about 11%, because pauses don't scale exactly.
+- **Voice files are just arrays:** the same `voices.bin` holds 54 speakers. We matched the PC's named voices to
+  the phone's speaker numbers by comparing vectors (Michael 16, Isabella 22, Adam 11).
+
+**Running models on a phone**
+- **Real-time factor is what matters:** the phone voices at about 0.42× real time, so a 15s line takes ~35s and
+  a 60s news bulletin ~2.5 min. Everything is scheduled backwards from that: prepared 2 minutes ahead, news a
+  full song ahead, one voice engine at a time.
+- **Quantization isn't automatically faster:** int8 Kokoro was 1/4 the size and sounded almost the same, but
+  it was 2.6–4.1× slower on this phone's CPU, and slightly slower on the PC's x86. int8 only pays off on chips
+  with fast int8 instructions (ARM dot-product / i8mm). Measure on the real device.
+- **Memory:** the model plus the onnxruntime working set (~1 GB for two voices on the PC) competes with other
+  apps. That's the likely source of the lag with three apps open.
+- **Comparing audio fairly:** frame-by-frame spectrum comparisons fail when two renders differ in pacing by ±2%,
+  because the frames drift apart. Use timing-independent measures instead: the average spectrum ("tone") and
+  energy above 8 kHz ("hiss").
+
+**Timing is most of what makes it feel like radio**
+- **"Hitting the post":** knowing where the next song's vocals start (from timed lyrics) lets the RJ end right
+  on them: start = speech length − intro.
+- **Measuring network round trips:** the show measures Spotify's round trips, uses the midpoint of a request as
+  its time, gives up on slow readings (a late answer is worse than none), and learns its own start latency.
+- **Long pauses have side effects:** after ~60s paused, Spotify dropped the phone as its player. The fallback
+  is to press the phone's media key itself.
+
+**Prompting lessons (Claude)**
+- **Rules that must hold go in code, not the prompt:**
+  - pet names were in 6 of 6 lines until code decided which line may have one;
+  - swearing works the same way;
+  - Claude rounded "5:23" to "gone half five", so code does the rounding;
+  - the director talked on 18 of 19 handovers until code set the mix and removed impossible options.
+- **Structured output leaks:** Sonnet's JSON answers sometimes left `}`, `</br>` or a field name
+  (`moment_start_seconds_placeholder`) at the end of a line, so every line is cleaned before it's voiced.
+- **Verbal tics show up in previews:** "please" in 6 of 6 lines, "honestly" in 4 of 6, release years in 5 of
+  6. Each needed one explicit "don't lean on…" rule, and was gone after the next preview.
+- **Real news without made-up news:** the host may only use facts from the fetched items, and dates are checked
+  in code. Claude couldn't see search results' page ages with the dynamic-filtering search tool, so it
+  dropped every story as undated. The fix was to let code date the stories.
+- **Personas need examples of technique, not lines:** studying how GTA's hosts build a joke (sincere wisdom →
+  dry punchline; bossy order → "please?"; overdramatic → undercut) gave much funnier hosts than adjectives did.
+- **Fact slips scale with trivia:** Big Smoke's music nuggets were right about 9 times in 10 on Sonnet; Opus
+  slips less on detailed trivia.
+
+**Sound design from scratch**
+- **Plucked strings (Karplus–Strong):** a burst of noise in a delay line one period long, softened on every
+  pass, rings like a string. Distortion (tanh) plus a cabinet-like band-pass turns it into a rock guitar.
+- **Pop and news sounds:** detuned saws ("supersaw"), a sine sweep for kicks, noise bursts for claps and hats,
+  a reversed crash as a swell, timpani with a settling pitch, and a two-tone chime.
+- **Mixing by numbers:** the voice-over-music level was matched across styles (about 10–12 dB) when it couldn't
+  be checked by ear. A sidechain dip under the voice and a soft limiter finish the mix.
+
+**Ethics we kept to**
+- **No voice cloning of real people,** and no real people imitated: personas are original, inspired by the feel
+  of GTA hosts, with no copied lines.
+- **Voice cloning comes later,** and only with a voice we have rights to (your own).
+- **Personal use only:** API keys stay in `.env`; the phone APK has the key compiled in, so it isn't shared.
