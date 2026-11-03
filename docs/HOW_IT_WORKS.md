@@ -62,28 +62,29 @@ these constraints:
 
 ```mermaid
 flowchart LR
-    subgraph Device["PC (Python) or Phone (Kotlin)"]
-        Loop["Show loop<br/>phase4.py / OnAir.kt"]
-        Clock["Format clock<br/>+ optional Director"]
-        Writer["Writer<br/>RJWriter + Prompts"]
-        Voice["Voice<br/>Kokoro TTS (local)"]
-        Lyrics["Lyrics<br/>LRCLIB + disk cache"]
-        News["News<br/>feeds + search + weather"]
-        Player["Audio out<br/>sounddevice / AudioTrack"]
+    subgraph Device ["PC (Python) or Phone (Kotlin)"]
+        Loop["Show loop: phase4.py / OnAir.kt"]
+        Clock["Format clock + optional Director"]
+        Writer["Writer: RJWriter + Prompts"]
+        Voice["Voice: Kokoro TTS, local"]
+        Lyrics["Lyrics: LRCLIB + disk cache"]
+        News["News: feeds, search, weather"]
+        Player["Audio out: sounddevice / AudioTrack"]
     end
-    Spotify["Spotify Web API<br/>(controls the Spotify app)"]
-    Claude["Claude API<br/>(Sonnet 5.5)"]
+    Spotify["Spotify Web API (controls the Spotify app)"]
+    Claude["Claude API (Sonnet 5.5)"]
     LRCLIB["lrclib.net"]
-    Feeds["RSS feeds,<br/>Open-Meteo"]
+    Feeds["RSS feeds, web search, Open-Meteo"]
 
-    Loop <-->|poll playback, queue<br/>pause / next / volume| Spotify
+    Loop -- "poll playback and queue" --> Spotify
+    Loop -- "pause, next, volume" --> Spotify
     Loop --> Clock
     Loop --> Writer
-    Writer <--> Claude
+    Writer -- "prompt, then line" --> Claude
     Loop --> Lyrics
-    Lyrics <--> LRCLIB
+    Lyrics --> LRCLIB
     Loop --> News
-    News <--> Feeds
+    News --> Feeds
     News --> Writer
     Writer --> Voice
     Voice --> Player
@@ -141,17 +142,17 @@ Both versions run the same loop. It polls Spotify every ~0.25–2 seconds (faste
 amount of **per-song state**.
 
 ```mermaid
-stateDiagram-v2
-    [*] --> Waiting: nothing playing
-    Waiting --> NewSong: a track is playing
-    NewSong --> Decided: decide kind<br/>(clock / director / news)
-    Decided --> Preparing: drop-in → plan now<br/>others → when lead time reached
-    Preparing --> Ready: line written + voiced
-    Ready --> OnAir: position reaches the start time
-    OnAir --> Done: voice finished,<br/>song B started
-    Decided --> Done: kind = straight
-    Done --> NewSong: track id changes
-    Preparing --> NewSong: song skipped:<br/>cancel, start over
+flowchart TD
+    W["Waiting: nothing playing"] --> N["New song: track id changed"]
+    N --> D["Decide kind: news, director or format clock"]
+    D -- "straight" --> X["Done"]
+    D -- "drop-in: plan now" --> P["Preparing: write + voice the line"]
+    D -- "others: when the lead time is reached" --> P
+    P --> R["Ready"]
+    R -- "position reaches the start time" --> O["On air: voice plays, Spotify ducked"]
+    O --> X
+    X -- "track id changes" --> N
+    P -- "song skipped: cancel, start over" --> N
 ```
 
 **Per-song state** (the variables are named almost the same in Python and Kotlin):
@@ -371,18 +372,19 @@ spotify/
 
 ```mermaid
 flowchart TB
-    UI["MainActivity<br/>(Compose UI)"] -->|Start RJ| Svc["RJService<br/>(foreground service,<br/>wake lock, notification)"]
-    UI -->|Skip RJ| RJ["RJ singletons<br/>voice · settings · writer<br/>status · skip · events"]
-    Svc -->|launch coroutine| OnAir["OnAir.run()"]
+    UI["MainActivity (Compose UI)"] -- "Start RJ" --> Svc["RJService: foreground service, wake lock, notification"]
+    UI -- "Skip RJ" --> RJ["RJ singletons: voice, settings, writer, status, skip, events"]
+    Svc -- "launches" --> OnAir["OnAir.run()"]
     OnAir --> RJ
-    OnAir --> Api["SpotifyApi"] --> Auth["SpotifyAuth (PKCE)"]
-    OnAir --> Writer["RJWriter → Claude"]
-    OnAir --> Voice["RJVoice → sherpa-onnx Kokoro"]
-    OnAir --> Lyrics["Lyrics → LRCLIB"]
+    OnAir --> Api["SpotifyApi"]
+    Api --> Auth["SpotifyAuth (PKCE)"]
+    OnAir --> Writer["RJWriter, calls Claude"]
+    OnAir --> Voice["RJVoice, sherpa-onnx Kokoro"]
+    OnAir --> Lyrics["Lyrics, LRCLIB"]
     OnAir --> NewsK["News"]
     OnAir --> Dir["Director / FormatClock"]
     Svc --> Meter["LevelMeter (Visualizer)"]
-    OnAir -->|status, events| RJ -->|StateFlow| UI
+    RJ -- "status and events (StateFlow)" --> UI
     Notif["Notification: Skip / Stop"] --> Svc
 ```
 
@@ -437,17 +439,20 @@ round, and `take(kind)` uses one up (or "borrows" if none are left).
 ### 8.3 Program director (`director.py` / `Director.kt`): LLM plus guardrails
 ```mermaid
 flowchart TD
-    A[New song] --> B["Fetch lyrics: this song, next song<br/>peek cached lyrics for 4 more"]
+    A["New song"] --> B["Fetch lyrics for this song and the next; peek cached lyrics for 4 more"]
     B --> C{"Feasibility filter (code)"}
-    C -->|always| D1["straight, station_id"]
-    C -->|"song has ≥ 45s / 100s left"| D2[talk_break]
-    C -->|"timed lyrics + time to plan"| D3[drop_in]
-    D1 & D2 & D3 --> E["∩ what's left in the clock's round"]
-    E -->|empty| F["borrow: use all feasible"]
-    E -->|1 option| G["take it, no Claude call"]
-    E -->|2+ options| H["Claude picks: lyrics, intro,<br/>4 songs ahead, last 6 decisions<br/>JSON enum = allowed options only"]
+    C -- "always" --> D1["straight, station ID"]
+    C -- "enough of the song left: 45 s PC, 100 s phone" --> D2["talk break"]
+    C -- "timed lyrics and time to plan" --> D3["drop-in"]
+    D1 --> E["Keep what is also left in the clock's round"]
+    D2 --> E
+    D3 --> E
+    E -- "nothing left" --> F["Borrow: use all feasible options"]
+    E -- "one option" --> G["Take it, no Claude call"]
+    E -- "two or more" --> H["Claude picks: lyrics, intro, 4 songs ahead, last 6 decisions; JSON enum = allowed options"]
+    F --> H
     H --> I["clock.take(choice)"]
-    H -->|"error or over 20s"| J["clock.next() fallback"]
+    H -- "error or over 20 s" --> J["clock.next() fallback"]
 ```
 **Why it's built like this** (from the experiment in `simulate_director.py`):
 - **Free choice** talked on 18 of 19 handovers.
@@ -509,13 +514,13 @@ flowchart TD
 ### 8.8 News bulletins (`news.py` / `News.kt`)
 ```mermaid
 flowchart LR
-    F["RSS feeds per station<br/>(newest 8 each, ≤ 7 days)"] --> P[pool of items]
-    S["Web search: next song's artist<br/>(Claude web_search tool)"] -->|dated in code from page_age,<br/>≤ 14 days| P
-    W["Open-Meteo weather<br/>(every other bulletin)"] --> Wr
-    P --> Wr["write_segment: host persona<br/>JSON {opening, stories[], closing}"]
-    Wr --> V["voice each part"]
-    V --> A["assemble: intro jingle · opening · story · chime · story … closing · outro"]
-    A --> Clip["one stereo clip → played between songs"]
+    F["RSS feeds per station: newest 8 each, last 7 days"] --> P["Pool of news items"]
+    S["Web search about the next song's artist"] -- "dated in code from page age, last 14 days" --> P
+    W["Open-Meteo weather, every other bulletin"] --> Wr
+    P --> Wr["write_segment in the host's persona: JSON with opening, stories, closing"]
+    Wr --> V["Voice each part"]
+    V --> A["Assemble: intro jingle, opening, story, chime, story, closing, outro jingle"]
+    A --> Clip["One stereo clip, played between songs"]
 ```
 - **Facts only from the items.** The writer may only use facts in the fetched items, never its memory. At most
   1 story about the next song's artist.
