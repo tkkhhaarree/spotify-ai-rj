@@ -14,11 +14,16 @@ model). Midnight Amp gets rock (guitars), Neon gets pop (synths). Everything is 
   riser into the drop, and four-on-the-floor kick, claps and hi-hats.
 - Quirky pop (Neon): a funky octave bass, syncopated kick, claps, cowbell, offbeat stabs, a laser
   zap, the station name as a one-word hook, a stutter ("o-o-one-oh-one...") and a tape-stop ending.
+- G-funk (Lowrider): a swung 808 groove, a Rhodes (FM electric piano with tremolo), a sliding
+  Moog-style bass, the high whining lead with portamento, vinyl crackle, a talk box (a vocoder: the
+  voice's mouth shapes on a synth that sings the station name), lowrider hydraulics, a record
+  scratch and a backspin.
 - Reverb: convolution with a burst of decaying noise.
 
 Usage:
     python jingle.py                # Midnight Amp jingles -> samples/jingles/ (to listen to)
-    python jingle.py --host pop     # (same rock band, Roxy's station and voice)
+    python jingle.py --host pop     # Neon's pop jingles
+    python jingle.py --host hiphop  # Lowrider's G-funk jingles
     python jingle.py --news         # the news segment's intro / separator / outro (Backstage Bulletin, Neon News)
     python jingle.py --use          # ...and put the picked ones (ON_AIR) on air: audio/jingles/ (PC show + phone app)
 """
@@ -155,8 +160,9 @@ def delay(x: np.ndarray, seconds: float = 0.32, feedback: float = 0.25, repeats:
 # ── Arrangement ─────────────────────────────────────────────────────────────
 
 class Mix:
-    def __init__(self, seconds: float, music_gain: float = 1.0):
+    def __init__(self, seconds: float, music_gain: float = 1.0, reverb: float = 0.6):
         self.music_gain = music_gain  # pop is matched to rock's voice-over-music balance with this
+        self.reverb = reverb  # how much room on the music (G-funk is drier than the rock band)
         n = int(seconds * SR)
         self.guitar = np.zeros((n, 2))
         self.drums = np.zeros(n)
@@ -206,7 +212,7 @@ class Mix:
         }
         wet = np.stack([convolve(music[:, c], reverb_ir()) [:len(music)] for c in (0, 1)], axis=1)
         vwet = convolve(self.voice, reverb_ir(1.2, 4.0))[:len(self.voice)]
-        mix = music + wet * 0.6 + (self.voice + vwet * 0.12)[:, None] * 1.35  # voice up front, nearly dry
+        mix = music + wet * self.reverb + (self.voice + vwet * 0.12)[:, None] * 1.35  # voice up front, nearly dry
         mix = np.tanh(1.3 * mix / (np.abs(mix).max() + 1e-9))  # glue + limiter
         return (mix / np.abs(mix).max() * 0.89).astype(np.float32)  # peak about -1 dB
 
@@ -647,6 +653,354 @@ def jingle_funk(voice: RJVoice, name: str, freq: str, tagline: str, **vox) -> np
     return trim_tail(m.render(), 0.5)
 
 
+# ── Hip hop (Lowrider): G-funk ──────────────────────────────────────────────
+
+GFUNK_BPM = 92
+GFUNK_BEAT = 60 / GFUNK_BPM
+GFUNK_MUSIC_GAIN = 0.8  # matched to Mike's approved voice-over-music balance
+SWING = 0.07  # beats: every second 16th lands a little late (the lazy, rolling feel)
+CTRL = 1000  # control rate (Hz) for the sliding pitch and volume curves
+
+# C minor G-funk: Rhodes voicing and bass root (MIDI note numbers).
+GFUNK_CHORDS = {
+    "Cm9": ((51, 55, 58, 62), 36),
+    "Fm9": ((56, 60, 63, 67), 41),
+    "Abmaj7": ((51, 56, 60, 67), 44),
+    "G7": ((53, 56, 59, 62), 43),  # G7(b9): the dark turnaround back to Cm
+}
+
+
+def hz(midi):
+    return 440.0 * 2 ** ((np.asarray(midi, dtype=float) - 69) / 12)
+
+
+def swung(beat: float) -> float:
+    """Push the off-16ths (the 'e' and 'a' of each beat) late."""
+    k = round(beat * 4)
+    return beat + (SWING if k % 2 and abs(beat * 4 - k) < 1e-6 else 0)
+
+
+def line_curves(notes, seconds: float, glide: float, vibrato: float, attack: float, release: float):
+    """A one-note-at-a-time line. [notes]: (start s, MIDI note, length s). The pitch slides from each
+    note to the next (portamento, [glide] s), with vibrato fading in on held notes ([vibrato] in
+    semitones). Returns (frequency, volume) per sample."""
+    n = int(seconds * CTRL)
+    target = np.full(n, np.nan)
+    gate, age = np.zeros(n), np.zeros(n)
+    for start, midi, length in notes:
+        i, j = int(start * CTRL), min(n, int((start + length) * CTRL))
+        target[i:j], gate[i:j], age[i:j] = midi, 1, np.arange(j - i) / CTRL
+    idx = np.where(~np.isnan(target), np.arange(n), 0)
+    np.maximum.accumulate(idx, out=idx)  # hold the last pitch through rests: the next note slides from it
+    target = target[idx]
+    target[np.isnan(target)] = notes[0][1]
+    pitch, vol = np.empty(n), np.empty(n)
+    a, up, down = (np.exp(-1 / (s * CTRL)) for s in (glide, attack, release))
+    p, v = target[0], 0.0
+    for k in range(n):  # one-pole smoothing: slides and soft note edges
+        p = a * p + (1 - a) * target[k]
+        c = up if gate[k] > v else down
+        v = c * v + (1 - c) * gate[k]
+        pitch[k], vol[k] = p, v
+    t = np.arange(n) / CTRL
+    pitch += vibrato * np.clip(age / 0.5 - 0.2, 0, 1) * np.sin(2 * np.pi * 5.5 * t)
+    at = np.arange(int(seconds * SR)) / SR * CTRL
+    return hz(np.interp(at, np.arange(n), pitch)), np.interp(at, np.arange(n), vol)
+
+
+def whine(notes, seconds: float) -> np.ndarray:
+    """The G-funk lead: a high, singing synth (a sine with a little edge) that slides between notes,
+    with vibrato on the long ones. A short delay on the right side makes it wide."""
+    f, amp = line_curves(notes, seconds, glide=0.07, vibrato=0.35, attack=0.03, release=0.12)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    x = (np.sin(ph) + 0.18 * np.sin(2 * ph) + 0.08 * np.sin(3 * ph)) * amp
+    right = np.concatenate([np.zeros(int(0.018 * SR)), x])[:len(x)]
+    return np.stack([x, right], axis=1)
+
+
+def moog_bass(notes, seconds: float) -> np.ndarray:
+    """A fat, round synth bass that slides between notes: saw + square through a low-pass, a little
+    drive, and a sine an octave below for weight."""
+    f, amp = line_curves(notes, seconds, glide=0.035, vibrato=0.0, attack=0.004, release=0.05)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    raw = (2 * ((ph / (2 * np.pi)) % 1) - 1) * 0.6 + np.sign(np.sin(ph)) * 0.4
+    x = band(raw, 0, 450)
+    x = np.tanh(2.0 * x / (np.abs(x).max() + 1e-9)) + 0.6 * np.sin(ph / 2)
+    return x * amp
+
+
+def rhodes(notes, seconds: float) -> np.ndarray:
+    """An electric piano: FM (a sine wobbled by another sine, the wobble fading as the note rings, so it
+    starts with a bark and mellows), a little tine ping, and the Suitcase's stereo tremolo."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    out = np.zeros(n)
+    for m in notes:
+        f = float(hz(m))
+        index = 1.4 * np.exp(-t * 6) + 0.2
+        out += np.sin(2 * np.pi * f * t + index * np.sin(2 * np.pi * f * t)) * np.exp(-t * 0.9)
+        out += 0.12 * np.sin(2 * np.pi * f * 7 * t) * np.exp(-t * 45)
+    out *= _env(n, 0.003, 0.15)
+    trem = 0.35 * np.sin(2 * np.pi * 4.2 * t)
+    x = np.stack([out * (1 + trem), out * (1 - trem)], axis=1)
+    return x / (np.abs(x).max() + 1e-9)
+
+
+def kick808(seconds: float = 0.9) -> np.ndarray:
+    """The 808: a long, booming sine that drops in pitch, slightly overdriven."""
+    t = np.arange(int(seconds * SR)) / SR
+    f = 47 + 85 * np.exp(-t * 28)
+    body = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t * 3.0)
+    return np.tanh(1.6 * body) + rng.standard_normal(len(t)) * np.exp(-t * 500) * 0.15
+
+
+def snap() -> np.ndarray:
+    """Snare and clap together: the crack on 2 and 4."""
+    s, c = snare(), clap()
+    out = np.zeros(max(len(s), len(c)))
+    out[:len(s)] += s * 0.55
+    out[:len(c)] += c * 0.9
+    return out
+
+
+def open_hat() -> np.ndarray:
+    n = int(0.3 * SR)
+    t = np.arange(n) / SR
+    return band(rng.standard_normal(n), 6500) * np.exp(-t * 11)
+
+
+def crackle(seconds: float, density: float = 9) -> np.ndarray:
+    """Old vinyl: a soft hiss with random pops and ticks."""
+    n = int(seconds * SR)
+    hiss = band(rng.standard_normal(n), 1200, 6000) * 0.025
+    pops = np.zeros(n)
+    at = rng.integers(0, n, int(density * seconds))
+    pops[at] = rng.uniform(-1, 1, len(at)) * rng.random(len(at)) ** 2 * 6
+    return hiss + band(pops, 700, 9000)
+
+
+def hydraulics(seconds: float = 0.6) -> np.ndarray:
+    """A lowrider hopping: the clunk of the suspension, a metal ping, and the hiss of the valve."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    hiss = band(rng.standard_normal(n), 2500, 9000) * (1 - np.exp(-t * 150)) * np.exp(-t * 6)
+    thud = np.sin(2 * np.pi * (55 + 40 * np.exp(-t * 30)) * t) * np.exp(-t * 18)
+    ping = (np.sin(2 * np.pi * 1250 * t) + 0.7 * np.sin(2 * np.pi * 1870 * t)) * np.exp(-t * 35) * 0.25
+    return hiss * 0.8 + thud + ping
+
+
+def scratch(x: np.ndarray, strokes=(0.09, 0.09, 0.13, 0.13), span: float = 0.3) -> np.ndarray:
+    """A DJ's baby scratch: the record pushed forward and pulled back over the start of [x]."""
+    seg = x[:int(span * SR)]
+    out = []
+    for k, stroke in enumerate(strokes):
+        e = (1 - np.cos(np.linspace(0, np.pi, int(stroke * SR)))) / 2  # the hand speeds up, then slows
+        pos = (e if k % 2 == 0 else 1 - e) * (len(seg) - 1)
+        out.append(np.interp(pos, np.arange(len(seg)), seg))
+    return band(np.concatenate(out), 150, 7000)
+
+
+def backspin(x: np.ndarray, seconds: float = 1.1) -> np.ndarray:
+    """The DJ spins the record backwards: [x] (stereo) runs in reverse, faster and faster, and is gone."""
+    speed = np.linspace(0.4, 3.5, int(seconds * SR))
+    pos = len(x) - 1 - np.cumsum(speed)
+    pos = pos[pos > 0]
+    fade = np.linspace(1, 0, len(pos)) ** 0.7
+    return np.stack([np.interp(pos, np.arange(len(x)), x[:, c]) * fade for c in (0, 1)], axis=1)
+
+
+def talkbox(speech: np.ndarray, notes, seconds: float) -> np.ndarray:
+    """A talk box (here a vocoder): the shape of the voice's mouth, frame by frame, imposed on a buzzy
+    synth that sings [notes]. So the synth 'says' the words, in tune."""
+    f, _ = line_curves(notes, seconds, glide=0.05, vibrato=0.3, attack=0.01, release=0.05)
+    ph = np.cumsum(f) / SR
+    carrier = (2 * (ph % 1) - 1) + 0.5 * (2 * ((2 * ph) % 1) - 1) + rng.standard_normal(len(ph)) * 0.03
+    speech = np.concatenate([speech, np.zeros(max(0, len(carrier) - len(speech)))])[:len(carrier)]
+    size, hop = 1024, 256
+    win = np.hanning(size)
+    frames = np.arange(0, len(carrier) - size, hop)
+    idx = frames[:, None] + np.arange(size)[None, :]
+    mod, car = np.fft.rfft(speech[idx] * win), np.fft.rfft(carrier[idx] * win)
+    kernel = np.ones(9) / 9  # ~390 Hz: smooth enough to keep the mouth shape, not the voice's own pitch
+
+    def envelope(spec):
+        return np.apply_along_axis(lambda r: np.convolve(r, kernel, "same"), 1, np.abs(spec)) + 1e-6
+
+    shaped = np.fft.irfft(car / envelope(car) * envelope(mod), size) * win
+    out = np.zeros(len(carrier))
+    norm = np.zeros(len(carrier))
+    for k, s in enumerate(frames):  # overlap-add
+        out[s:s + size] += shaped[k]
+        norm[s:s + size] += win ** 2
+    out /= np.maximum(norm, 1e-3)
+    out = band(out, 120, 7000) + band(speech, 4500) * 0.4  # keep the consonants' hiss: easier to understand
+    out /= np.abs(out).max() + 1e-9
+    return np.tanh(2.0 * out) / np.tanh(2.0)
+
+
+def gfunk_bar(m: Mix, t: float, chords, keys: bool = True, bass: bool = True, drums: bool = True) -> float:
+    """One bar of the groove from beat [t]. [chords]: (name, beats) adding up to 4. 808 on 1, the 'and'
+    of 2 and the 'a' of 3; snare + clap on 2 and 4; swung 16th hats with an open hat; Rhodes; and a
+    sliding bass with octave pops. Returns the next bar's beat."""
+    b = GFUNK_BEAT
+    if drums:
+        for k in (0, 1.5, 2.75):
+            m.drum((t + swung(k)) * b, kick808(), 1.0)
+        for k in (1, 3):
+            m.drum((t + k) * b, snap(), 0.8)
+        m.drum((t + swung(1.75)) * b, snare(), 0.12)  # ghost note
+        for k in range(16):
+            if k == 14:
+                m.drum((t + 3.5) * b, open_hat(), 0.3)
+            elif k != 15:
+                m.drum((t + swung(k / 4)) * b, hat(), 0.38 if k % 2 == 0 else 0.2)
+    at = t
+    for name, beats in chords:
+        voicing, root = GFUNK_CHORDS[name]
+        if keys:
+            m.layer(at * b, rhodes(voicing, min(beats, 2.5) * b + 0.3), 0.42)
+            if beats == 4:
+                m.layer((at + 2.5) * b, rhodes(voicing, 1.5 * b + 0.3), 0.3)
+        if bass:
+            pattern = ([(0, 0, 1.3), (1.5, 0, 0.35), (swung(2.25), 12, 0.2), (2.5, 0, 0.85), (3.5, 10, 0.2),
+                        (swung(3.75), 7, 0.22)] if beats == 4 else [(0, 0, 1.3), (1.5, 0, 0.45)])
+            line = [(k * b, root + step, length * b) for k, step, length in pattern]
+            m.layer(at * b, moog_bass(line, beats * b + 0.1), 0.75)
+        at += beats
+    return t + 4
+
+
+def gfunk_end(m: Mix, t: float, keys: bool = True) -> None:
+    """The last chord: 808, snare + clap, a long Cm9, and the bass sliding down an octave."""
+    b = GFUNK_BEAT
+    voicing, root = GFUNK_CHORDS["Cm9"]
+    m.drum(t * b, kick808(1.2), 1.0)
+    m.drum(t * b, snap(), 0.8)
+    if keys:
+        m.layer(t * b, rhodes(voicing, 2.5 * b), 0.45)
+    m.layer(t * b, moog_bass([(0, root, 1.0 * b), (1.0 * b, root - 12, 1.0 * b)], 2.2 * b), 0.75)
+
+
+def say_after(m: Mix, at: float, clip: np.ndarray, earliest: float = 0.0) -> float:
+    """Say [clip] at [at] s, or later if the previous line is still going; returns when it ends."""
+    start = max(at, earliest)
+    m.say(start, clip)
+    return start + len(clip) / SR
+
+
+def jingle_cruise(voice: RJVoice, name: str, freq: str, tagline: str, **vox) -> np.ndarray:
+    """The classic: the groove with the high G-funk whine answering him. 'Lowrider.' -> the frequency
+    -> the lead takes a phrase -> the tagline over the turnaround -> last chord, the lead dives away.
+    About 11 s."""
+    v_name = trim(imaging_voice(voice, f"{name}.", **vox))
+    v_freq = trim(imaging_voice(voice, f"{freq} FM.", **vox))
+    v_tag = trim(imaging_voice(voice, tagline, **vox))
+    m = Mix(22, GFUNK_MUSIC_GAIN, reverb=0.35)
+    b = GFUNK_BEAT
+    m.layer(0, crackle(11), 0.5)
+    t = 0
+    for chord in ("Cm9", "Fm9", "Cm9"):
+        t = gfunk_bar(m, t, [(chord, 4)])
+    t = gfunk_bar(m, t, [("Abmaj7", 2), ("G7", 2)])
+    gfunk_end(m, t)
+    end = say_after(m, 0.08, v_name)
+    end = say_after(m, 4 * b + 0.05, v_freq, end + 0.3)
+    say_after(m, 12 * b + 0.05, v_tag, end + 0.3)
+    lead = [(1.5, 79, 0.5), (2, 82, 1.4), (3.5, 79, 0.45),  # answers the name
+            (8, 82, 0.7), (8.75, 84, 1.2), (10, 82, 0.45), (10.5, 79, 0.9), (11.5, 77, 0.45),  # its own phrase
+            (12, 79, 1.8), (14, 77, 0.9), (15, 74, 0.9),
+            (16, 84, 0.8), (16.8, 72, 0.3), (17.1, 60, 0.7)]  # the dive at the end
+    m.layer(0, whine([(s * b, n, length * b) for s, n, length in lead], 20 * b), 0.3)
+    return trim_tail(m.render(), 0.8)
+
+
+def jingle_talkbox(voice: RJVoice, sung: np.ndarray, freq: str, tagline: str, **vox) -> np.ndarray:
+    """A talk box sings 'Low-ri-der' over the Rhodes, the groove drops in under the frequency and the
+    tagline, and the talk box sings it again, down to the last chord. About 11 s."""
+    seconds = len(sung) / SR
+    third = seconds / 3
+    up = talkbox(sung, [(0, 55, third), (third, 58, third), (2 * third, 60, third + 0.3)], seconds + 0.3)
+    down = talkbox(sung, [(0, 63, third), (third, 62, third), (2 * third, 60, third + 0.3)], seconds + 0.3)
+    v_id = trim(imaging_voice(voice, f"{freq} FM. {tagline}", **vox))
+    m = Mix(22, GFUNK_MUSIC_GAIN, reverb=0.35)
+    b = GFUNK_BEAT
+    m.layer(0, crackle(11), 0.5)
+    m.drum(0, kick808(1.4), 1.0)
+    t = gfunk_bar(m, 0, [("Cm9", 4)], bass=False, drums=False)  # just the keys under the talk box
+    m.layer(0, rhodes(GFUNK_CHORDS["Cm9"][0], 4 * b), 0.5)  # ...doubled: alone, one layer is too quiet
+    m.drum(3 * b, snap(), 0.5)
+    m.drum(3.5 * b, snap(), 0.6)
+    t = gfunk_bar(m, t, [("Fm9", 4)])
+    t = gfunk_bar(m, t, [("Cm9", 4)])
+    t = gfunk_bar(m, t, [("Abmaj7", 2), ("G7", 2)])
+    gfunk_end(m, t)
+    m.say(0.25 * b, up * 0.8)
+    end = say_after(m, 4 * b + 0.05, v_id)
+    say_after(m, 12.5 * b, down * 0.8, end + 0.2)
+    return trim_tail(m.render(), 0.8)
+
+
+def jingle_hydraulics(voice: RJVoice, name: str, freq: str, tagline: str, **vox) -> np.ndarray:
+    """'Hit the switch!' -> the car hops twice (hydraulics) -> the groove under the name and frequency
+    -> the tagline -> the last chord, as the car drops low (it slows to a stop). About 11 s."""
+    v_hit = trim(imaging_voice(voice, "Hit the switch!", **vox))
+    v_id = trim(imaging_voice(voice, f"{name}. {freq}.", **vox))
+    v_tag = trim(imaging_voice(voice, tagline, **vox))
+    m = Mix(22, GFUNK_MUSIC_GAIN, reverb=0.35)
+    b = GFUNK_BEAT
+    m.layer(0, crackle(11), 0.5)
+    hop = max(2.0, float(np.ceil((len(v_hit) / SR + 0.15) / b * 2) / 2))
+    for k in (hop, hop + 1):
+        m.drum(k * b, hydraulics(), 1.0)
+        m.drum(k * b, kick808(), 0.8)
+    m.drum((hop + 1.5) * b, hydraulics(0.4), 0.6)
+    t = start = hop + 2
+    for chord in ("Cm9", "Fm9"):
+        t = gfunk_bar(m, t, [(chord, 4)])
+    t = gfunk_bar(m, t, [("Abmaj7", 2), ("G7", 2)])
+    for k in (start + 4, start + 8):
+        m.drum(k * b, hydraulics(0.4), 0.35)
+    end = say_after(m, 0.05, v_hit)
+    end = say_after(m, start * b + 0.05, v_id, end + 0.3)
+    say_after(m, (start + 8) * b + 0.05, v_tag, end + 0.3)
+    # The drop: the last chord slows to a halt, like the car settling down low on its hydraulics.
+    voicing, root = GFUNK_CHORDS["Cm9"]
+    final = rhodes(voicing, 2.5 * b) * 0.45
+    final += moog_bass([(0, root, 2.4 * b)], 2.5 * b)[:, None] * 0.75
+    m.layer(t * b, tape_stop(final, 2.5 * b), 1.0)
+    m.drum(t * b, kick808(1.4), 1.0)
+    m.drum(t * b, snap(), 0.8)
+    m.drum(t * b, hydraulics(), 1.0)
+    return trim_tail(m.render(), 0.6)
+
+
+def jingle_scratch(voice: RJVoice, name: str, freq: str, **vox) -> np.ndarray:
+    """Needle drop, the beat alone, '[scratch] Lowrider!' -> the groove under 'This is Lowrider,
+    one-oh-four point seven FM' -> the whine's phrase -> one more scratch -> the DJ backspins it out.
+    About 11 s."""
+    v_name = trim(imaging_voice(voice, f"{name}!", **vox))
+    v_id = trim(imaging_voice(voice, f"This is {name}, {freq} FM.", **vox))
+    chirps = scratch(v_name)
+    m = Mix(22, GFUNK_MUSIC_GAIN, reverb=0.35)
+    b = GFUNK_BEAT
+    m.layer(0, crackle(11), 0.6)
+    m.drum(0, kick(), 0.4)  # the needle landing
+    t = gfunk_bar(m, 0, [("Cm9", 4)], keys=False, bass=False)  # just the beat
+    t = gfunk_bar(m, t, [("Cm9", 4)])
+    t = gfunk_bar(m, t, [("Fm9", 4)])
+    t = gfunk_bar(m, t, [("Abmaj7", 2), ("G7", 2)])
+    gfunk_end(m, t)
+    m.say(0.5 * b, chirps * 0.8)
+    end = say_after(m, 0.5 * b + len(chirps) / SR + 0.05, v_name)
+    say_after(m, 4 * b + 0.05, v_id, end + 0.3)
+    lead = [(8.5, 79, 0.45), (9, 82, 1.2), (10.5, 84, 0.45), (11, 82, 0.9)]
+    m.layer(0, whine([(s * b, n, length * b) for s, n, length in lead], 20 * b), 0.28)
+    m.say(14 * b, chirps * 0.8)
+    mix = m.render()
+    cut = int((t + 1.5) * b * SR)  # let the last chord sound, then spin it back
+    return trim_tail(np.concatenate([mix[:cut], backspin(mix[:cut], 1.1)]), 0.15)
+
+
 # ── News segment pieces: intro, separator between stories, outro (bed comes later) ─────────────
 
 NEWS_NAMES = {"rock": "Backstage Bulletin", "pop": "Neon News"}
@@ -861,6 +1215,10 @@ def main() -> None:
         # Roxy: a touch slower, barely deeper, gentle low end (her voice doesn't need Mike's chest).
         voice = RJVoice(host.voice, host.voice_speed * 0.95, host.voice_pitch * 0.98)
         vox = {"bass": 0.4, "bass_hz": 260}
+    elif host.key == "hiphop":
+        # Big Smoke: a touch slower and deeper than on air, with a warm low end.
+        voice = RJVoice(host.voice, host.voice_speed * 0.95, host.voice_pitch * 0.95)
+        vox = {"bass": 0.8, "bass_hz": 200}
     else:
         # Imaging voice: the host's voice, deeper and slower than on air.
         voice = RJVoice(host.voice, host.voice_speed * 0.92, host.voice_pitch * 0.92)
@@ -870,6 +1228,8 @@ def main() -> None:
         out = "audio/news"  # kept apart from audio/jingles, or the station-ID rotation would pick them up
     os.makedirs(out, exist_ok=True)
     slug = s.name.lower().replace(" ", "_")
+    if "--news" in sys.argv and host.key not in NEWS_NAMES:
+        raise SystemExit(f"No news jingles for {s.name} yet.")
     if "--news" in sys.argv:  # the news segment's pieces: intro, separator, outro
         if host.key == "pop":
             jingles = [("news_intro", lambda: pop_news_intro(voice, **vox)),
@@ -884,13 +1244,24 @@ def main() -> None:
             ("zap", lambda: jingle_zap(voice, s.name, s.frequency_spoken, **vox)),
             ("funk", lambda: jingle_funk(voice, s.name, s.frequency_spoken, s.taglines[0], **vox)),
         ]
+    elif host.key == "hiphop":
+        talk = RJVoice(host.voice, 0.8, 1.0)  # slow, so the talk box has long vowels to sing
+        audio, sr = talk.synth(f"{s.name}.")
+        sung = trim(to_sr(audio, sr))
+        sung = sung / (np.abs(sung).max() + 1e-9)
+        jingles = [
+            ("cruise", lambda: jingle_cruise(voice, s.name, s.frequency_spoken, s.taglines[0], **vox)),
+            ("talkbox", lambda: jingle_talkbox(voice, sung, s.frequency_spoken, s.taglines[1], **vox)),
+            ("hydraulics", lambda: jingle_hydraulics(voice, s.name, s.frequency_spoken, s.taglines[2], **vox)),
+            ("scratch", lambda: jingle_scratch(voice, s.name, s.frequency_spoken, **vox)),
+        ]
     else:
         jingles = [
             ("slam", lambda: jingle_slam(voice, s.name, s.frequency_spoken)),
             ("chug", lambda: jingle_chug(voice, s.name, s.frequency_spoken, s.taglines[0])),
         ]
     if "--use" in sys.argv and "--news" not in sys.argv:  # only the ones picked for air
-        jingles = [(label, make) for label, make in jingles if label in ON_AIR[host.key]]
+        jingles = [(label, make) for label, make in jingles if label in ON_AIR.get(host.key, ())]
     for label, make in jingles:
         audio = make()
         path = f"{out}/{slug}_{label.replace('news_', '') if out == 'audio/news' else label}.wav"

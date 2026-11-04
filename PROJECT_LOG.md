@@ -602,6 +602,12 @@ drop-ins, shuffled. In **program director** mode, Claude places those moments by
   - **Drop-in topics:** a music nugget, shout-outs to the lowriders, OGs and night shift, the tease, playing on the title, neighbourhood jokes, or whatever feels natural.
   - **Previews and a live PC test:** most trivia was right (Regulate samples "I Keep Forgettin'", Warren G is Dre's stepbrother, Westside Connection's line-up). There were 2 slips: "Gin and Juice" called the lead single, and "The Next Episode" said to close *2001*.
   - **Phone:** speaker **11** (am_adam, an exact vector match), BuildConfig `RJ_HIPHOP_VOICE_SPEED/PITCH`, the same personality text, host picker. No jingles or news for Lowrider yet (spoken idents only; `News.FEEDS` lookup made safe for stations without feeds).
+- **Lowrider jingles, first samples (Nov 4):** four 12–13s G-funk station IDs in `jingle.py --host hiphop`, in C minor at 92 BPM with swung 16ths. There's a Rhodes (FM electric piano with tremolo), a sliding Moog-style bass, an 808, the high whining portamento lead, and vinyl crackle. Big Smoke's imaging voice is am_adam a touch slower and deeper than on air.
+  - **cruise:** the whine answers "Lowrider", then the frequency, then the tagline; the lead dives away at the end.
+  - **talkbox:** a vocoder makes a synth sing "Low-ri-der" (Kokoro's slowed voice as the mouth, a saw as the throat).
+  - **hydraulics:** "Hit the switch!", two hydraulic hops, then the groove; the last chord tape-stops like the car dropping low.
+  - **scratch:** needle drop, a baby scratch on "Lowrider", and a backspin ending.
+  - **Balance:** the voice-over-music level was matched to Mike's approved slam jingle (+7.4 dB): 6.9–8.5 dB.
 
 ## 8. Learning notes (AI/ML voice)
 
