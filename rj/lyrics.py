@@ -109,7 +109,12 @@ def mmss(seconds: float) -> str:
 def ending_excerpt(lines: list[tuple[float, str]], duration_s: float, last_s: float = 100) -> str:
     """The last `last_s` seconds of timed lyrics, with stretches without vocals marked,
     formatted for Claude to read."""
-    start = duration_s - last_s
+    return excerpt_from(lines, duration_s, duration_s - last_s)
+
+
+def excerpt_from(lines: list[tuple[float, str]], duration_s: float, start: float) -> str:
+    """Timed lyrics from [start] seconds to the end of the song, with stretches without vocals marked,
+    formatted for Claude to read."""
     out = []
     prev_t = None
     for t, text in lines:
@@ -136,6 +141,52 @@ def _is_credit(text: str, title: str | None, artist: str | None) -> bool:
     if _CREDIT.search(text):
         return True
     return bool(title and artist and title.lower().split(" - ")[0] in low and artist.lower() in low)
+
+
+SUNG_LINE_S = 4.0  # how long a sung line lasts, when the file doesn't mark where the singing stops
+MAX_LINE_S = 8.0  # ...and at most (a held last note), when it does
+GAP_S = 8.0  # a stretch without vocals this long is worth showing in the song's shape
+
+
+def _sung(lines, title, artist) -> list[int]:
+    return [i for i, (_, text) in enumerate(lines or []) if text.strip() and not _is_credit(text.strip(), title, artist)]
+
+
+def _line_end(lines, i: int) -> float:
+    """When sung line [i] ends: the next timestamp if it comes soon (often an empty "vocals end" line), else
+    SUNG_LINE_S after it starts."""
+    t = lines[i][0]
+    if i + 1 < len(lines):
+        return min(lines[i + 1][0], t + MAX_LINE_S)
+    return t + SUNG_LINE_S
+
+
+def vocals_end(lines: list[tuple[float, str]] | None, title: str | None = None,
+               artist: str | None = None) -> float | None:
+    """When the singing ends: the end of the last sung line."""
+    sung = _sung(lines, title, artist)
+    return _line_end(lines, sung[-1]) if sung else None
+
+
+def shape(lines: list[tuple[float, str]], duration_s: float, title: str | None = None,
+          artist: str | None = None) -> str:
+    """The song's shape from its timed lyrics, for Claude: where the vocals start, the stretches without
+    vocals, and the instrumental outro. E.g. "vocals start at 0:22; no vocals 1:51-2:05 (14s); the singing
+    ends at 3:52, then 17s of music to the end"."""
+    sung = _sung(lines, title, artist)
+    if not sung:
+        return "no sung lines"
+    parts = [f"vocals start at {mmss(lines[sung[0]][0])[:-2]}"]
+    gaps = []
+    for a, b in zip(sung, sung[1:]):
+        start, end = _line_end(lines, a), lines[b][0]
+        if end - start >= GAP_S:
+            gaps.append(f"{mmss(start)[:-2]}-{mmss(end)[:-2]} ({end - start:.0f}s)")
+    if gaps:
+        parts.append("no vocals " + ", ".join(gaps))
+    end = vocals_end(lines, title, artist)
+    parts.append(f"the singing ends at {mmss(end)[:-2]}, then {max(duration_s - end, 0):.0f}s of music to the end")
+    return "; ".join(parts)
 
 
 def first_vocal(lines: list[tuple[float, str]] | None, title: str | None = None,

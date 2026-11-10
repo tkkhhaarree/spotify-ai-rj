@@ -10,7 +10,11 @@ does. Built for fun and to learn how AI voice applications work. The quick overv
 2. Learn how AI voice applications work: LLMs for the script, text-to-speech, voice design, timing and latency,
    and running models on a phone.
 
-**Where it stands (Nov 3, 2026):** three hosts on three stations, on the PC and on an Android phone:
+**Where it stands (Nov 10, 2026):** three hosts on three stations, on the PC and on an Android phone. On the PC, the
+program director now decides each break's length (one-liner to 25 s), its angle, where a talk break comes in
+(over the end, over the outro, or a cold link), drop-ins anywhere in the song and now and then two moments in one
+song, and everything is prepared one song ahead. The phone still has the earlier director; porting is next.
+The hosts:
 - **RJ Mike** on Midnight Amp 98.8 (classic rock),
 - **Roxy** on Neon 101.5 (pop),
 - **Big Smoke** on Lowrider 104.7 (West Coast hip hop).
@@ -48,10 +52,19 @@ At each song change the show decides what the song's **ending** gets:
 | News | a bulletin: intro jingle, stories split by chimes, outro | about 1 in 10 songs, between songs like a jingle; prepared a full song ahead on the phone |
 
 The mix comes from a **format clock**: in every 10 songs, 2 straight, 2 station IDs, 3 talk breaks and 3
-drop-ins, shuffled. In **program director** mode, Claude places those moments by looking at the songs.
+drop-ins, shuffled. In **program director** mode, Claude places those moments by looking at the songs. On the PC
+it also writes a brief for each break (code checks every part of it):
+
+| Part of the brief | Options |
+|---|---|
+| Length | one-liner 3–6 s, short 7–12 s, standard 13–19 s, long 20–25 s (one long in 8; a longer one after 3 quick ones) |
+| Angle | what it's about: a fact, a joke on the title or era, a callback, a tease, the mood |
+| Entry (talk breaks) | over the end of the song (as in the table above), from the start of its instrumental outro, or cold (song A ends, he talks, song B comes in) |
+| Drop-in spot | anywhere in the song once it's going, not just the last 100 s |
+| Second moment | a drop-in earlier in a song that also gets a talk break or ID (about one song in four or five) |
 
 **Lines are prepared before their moment,** because writing and voicing take time:
-- **PC:** about 45s ahead.
+- **PC:** one song ahead: the next song's lines are written and voiced while this one plays.
 - **Phone:** talk breaks 2 minutes ahead (it voices at about 0.42× real time), and news a full song ahead.
 
 **Writing (Claude):**
@@ -97,8 +110,12 @@ drop-ins, shuffled. In **program director** mode, Claude places those moments by
 - [x] News bulletins with weather.
 - [x] The LLM program director.
 - [x] TTS experiments: voice blends and pitch, and fp32 vs fp16 vs int8 (int8 turned out slower on this phone).
+- [x] A smarter director (PC): lengths, angles, AI-picked spots (drop-ins anywhere, outro and cold entries), two
+  moments in one song, one song ahead.
 
 **Ideas for next:**
+- [ ] Port the smarter director to the phone (`Director.kt`, `Prompts.kt`, `RJWriter.kt`, `OnAir.kt`, `Lyrics.kt`).
+- [ ] Remember what the host said across runs (jokes come back the next day).
 - [ ] Lowrider 104.7: G-funk station jingles, a news bulletin with a name, and hip hop news feeds.
 - [ ] Parody ad breaks, and call-ins from "listeners" in other Kokoro voices.
 - [ ] One shared prompt file for PC and phone (today the prompts are mirrored by hand).
@@ -140,6 +157,11 @@ drop-ins, shuffled. In **program director** mode, Claude places those moments by
 | Oct 17 | News bulletins: feeds + one next-artist story + weather, jingles per station | Real news in the host's words; 1 in 10 songs |
 | Oct 17 | No public / Play Store version | Spotify's limits and policy on overlapping audio |
 | Nov 2 | Third host Big Smoke (Lowrider 104.7), voice am_adam deep | West Coast hip hop station (user's pick, personal use) |
+| Nov 10 | Program director writes a brief: moment + length (one-liner to long) + angle | More dynamic, wittier breaks; the director knows the songs and what was said, so it picks the idea and the size |
+| Nov 10 | Longest break 25 s; at most one long break in 8 handovers, enforced in code | User: 25–40 s breaks drag; left free, the director talks long and often |
+| Nov 10 | The director picks where he speaks: drop-ins anywhere, talk-break entries (over the end / outro / cold) | User: "the spots are still old"; code finds the possible spots, the AI picks |
+| Nov 10 | One song ahead: the next song's lines are written and voiced while this one plays | User's idea: TTS is the slow part; matched by title/artist/length because Spotify swaps copies |
+| Nov 10 | Two moments in one song allowed; a longer break after 3 quick ones; station name 1 line in 5, never in a one-liner | User: "it should not be restricted"; the director picked 12 short breaks in a row; the name came up too often |
 
 ## 7. Progress log
 
@@ -608,6 +630,126 @@ drop-ins, shuffled. In **program director** mode, Claude places those moments by
   - **hydraulics:** "Hit the switch!", two hydraulic hops, then the groove; the last chord tape-stops like the car dropping low.
   - **scratch:** needle drop, a baby scratch on "Lowrider", and a backspin ending.
   - **Balance:** the voice-over-music level was matched to Mike's approved slam jingle (+7.4 dB): 6.9–8.5 dB.
+
+### 2026-11-10: A smarter program director: length and angle for every break (PC)
+- **Goal (user):** the director should decide where to speak, what to say and for how long: witty one-liners, short
+  or longer bits whenever they suit.
+- **The brief:** `Director.decide()` now returns `{kind, length, angle, why}` instead of just the moment.
+  - **Lengths** (`station.LENGTHS`): one-liner 3–6 s, short 7–12 s, standard 13–19 s, long 20–25 s. The user capped
+    it at 25 s (first proposal went to 40 s). Each has its own guide in `prompts.LENGTH_GUIDES`; the old fixed
+    "10–20 s" in the switchover guide and "5–10 s" in the drop-in guide are gone.
+  - **Angle:** one short direction for the host (a fact, a joke on the title or era, a callback, a tease, the
+    mood). It replaces the rotating drop-in topics when the director is on. The host gets it as a note, "a
+    direction, not a script".
+  - **The director now sees** the host's last 8 lines on air (to vary angles and set up callbacks), the day and
+    part of day (it had invented "the 3am crowd" on a Tuesday afternoon), and which lengths are possible.
+- **Code keeps it honest** (`format_clock.Lengths`): drop-ins are one-liner or short; one long break in
+  `LONG_EVERY = 8` handovers; a length that isn't allowed comes down to the nearest one that is. Without the
+  director, the clock path gets a weighted random length (`LENGTH_WEIGHTS`), so it varies too.
+- **Hitting the post with a length:** `writer.post_total(length, intro)` sizes the break to cover the next song's
+  intro plus ~4 s of the ending song, within the length's range. If the intro is longer than the break, he
+  stops early and the intro plays on (`SWITCHOVER_INTRO_OUTLASTS`). `TALK_OVER_A_S` is gone.
+- **`simulate_director.py` rebuilt** on the real `Director` (clock, feasibility, lengths), with `--lines` to write
+  each break from its brief so the brief and the line can be read side by side. The old `--bag`/`--ahead` flags
+  are gone (always on, as in the show).
+- **Dry runs (Sonnet 5.5):** Mike, 14 handovers: 4 one-liners, 4 short, 1 long; longest run of one moment 2. Roxy,
+  9 handovers: 3 one-liners, 2 short, 1 standard. Sample lines: "Two minutes and change, and nobody asked for a
+  bridge" (over the Ramones' closing chant); "Three chords, two minutes, zero patience, and now Queen want your
+  feet involved."
+  - **Fixed after the runs:** Roxy's lines sometimes ended in a zero-width space (now stripped in `_clean`), and once
+    repeated the director's wording (the note now says not to). The director is told that a short break over a
+    long intro stops early.
+- **Where he speaks is the AI's pick too (user: "the spots are still old").** The user chose two new kinds of spot
+  (out of four offered; not chosen: two moments in one long song, and talking only over the next song's intro):
+  - **Drop-ins anywhere in the song**, not just the last 100 s: `writer.drop_in_window()` runs from when it can be
+    ready (`DIRECTOR_MIN_DROP_IN_S` after the decision, and at least 30 s in) to 15 s before the end. The guide now
+    names mid-song spots (a groove after a chorus, a breakdown) and adds verses and the first big chorus to avoid.
+  - **Talk-break entries**, picked by the director: `over_end` (as before), `outro` (in as the singing ends, over
+    an instrumental outro of 6–30 s, `director.outro_tail()`; prepared that much earlier) or `cold` (song A plays
+    out and pauses, he talks, song B comes in under his last words). `writer.outro_plan()` sizes an outro break
+    to cover the outro + the next song's intro, bringing a length down if it's too long for that.
+  - **The song's shape** for the director (`lyrics.shape()`): where the vocals start, stretches without vocals,
+    where the singing ends and how much music follows. It also gets the whole song's timed lyrics from where a
+    drop-in could start, not just the ending.
+- **Dry run (Mike, 14 handovers):** drop-ins landed mid-song (Highway to Hell's second chorus at 1:46 of 3:28,
+  Tubthumping at 2:43 of 4:38); one cold link, after Song 2's hard stop ("Two minutes flat and out the door").
+  The outro entry was offered on 7 of the 20 songs but not picked (some of those outros are solos).
+  - **Bugs found and fixed:** a drop-in came back "yes" with a moment past the window and the line "x" (now:
+    lines under 3 words, or starts outside the window, are refused before voicing), and a line ended in `”,`
+    (`_clean` now drops leftovers after the closing punctuation).
+- **Live run (PC, Mike):** drop-in over Tubthumping's chant, then talk breaks into The Look and Sweet Child O'
+  Mine (the director's angle said "don't repeat the leather or sneer jokes" and the host didn't), then a station
+  ID "after three talk moments in a row". The show now also writes its output to `logs/show-<date>.log`.
+- **One ahead (user's idea):** once this song's moment is ready, the next song's brief is decided and its drop-in
+  or talk break written and voiced in the background (writing + TTS are the slow part, worst on the phone). It
+  airs when that song comes on. Dropped if a different song comes on; a talk break prepared ahead is checked at
+  the usual preparation time and rewritten if the song after it has changed. Its time check is written for when
+  it'll air (the next song's position is passed as negative: it starts that far from now). Songs due a news
+  bulletin aren't prepared ahead. Station IDs and straights need nothing ahead.
+- **Fixed:** the log said "hits the post" when a break was shorter than the next song's intro (it now says it
+  stops before the vocals).
+- **Live `--jump` run with one ahead (19 songs, 15:41–15:57):** every drop-in and talk break after the first was
+  prepared during the song before and ready within a second of its song starting; none dropped. The first live
+  **cold link** (after November Rain: "Let that last piano chord settle…", then Nothing Compares 2 U came in
+  fine) and the first **outro entry** (Love Is A Long Road, in 14.4 s before the end). Drop-ins mid-song too
+  (The Clash at 1:09).
+  - **Lengths:** 6 one-liners and 6 short, no standard or long: the director leans short.
+  - **"Tuesday afternoon" became a tic** (in most angles and three lines running): giving the director the day
+    overrode the host's "don't mention the day" rationing. Now it's background only for the director.
+  - **Fixed:** the news bulletin missed its slot in `--jump` (jumped to 50 s before the end; it needs 90 s), so
+    jump mode now lands earlier for news; Spotify sent "Joan Jett &amp; the Blackhearts" (now unescaped before
+    it reaches Claude); log wording for straights/IDs ("nothing to prepare") and outro breaks that end before
+    the song does.
+  - **Noted:** once the host reused the director's wording ("a small-town girl, a city boy, and a midnight train").
+- **After the run (user's calls):**
+  - **Longer breaks sometimes:** after `SHORT_RUN_MAX = 3` one-liner/short talk breaks in a row, the next must be
+    standard or long (`Lengths.short_run`, enforced in code; the director is told when it's due). The prompt now
+    asks for about one talk break in three to be standard or long.
+  - **Fewer station mentions:** `STATION_ID_EVERY` 3 → 5, and never in a one-liner. Dry run: 1 in 11 lines.
+  - **Two moments in one song** (user: "it should not be restricted"): a song with a talk break or station ID can
+    also get a drop-in earlier in it (`brief["extra"]`), prepared ahead like the rest, finishing at least
+    `DROP_IN_BEFORE_BREAK_S = 45` before the end. Code only blocks what can't be delivered, plus no two such songs
+    in a row. A talk break followed by a drop-in early in the next song was already possible.
+    - First try: the director was offered it on every song and declined every time ("Don't overdo it" read as
+      "don't"); aimed at "roughly one song in four or five", it took 3 of 12, e.g. a drop-in over Tubthumping's
+      chant then a talk break into Rebel Yell, and a drop-in over Don't Stop Believin' then a 20 s cold link.
+    - A bug caught by the dry run: the "two moments possible?" check read the options before they existed
+      (`UnboundLocalError` on every song; the format clock took over each time, as designed).
+  - **Still to look at:** Mike says "friend" a lot.
+- **Live `--jump` run, pop playlist on Midnight Amp (21:41):** the prepared lines for the next song were dropped
+  twice as "a different song came on", though it was the same song. **Spotify plays a different copy than its
+  queue shows:** Glamorous came on with a different id, and the queue's "Scandalous - U.S. Radio Edit" played as
+  "Scandalous - StarGate Radio Mix". The dropped line also stayed in the host's memory, so the director thought
+  it had been said ("the host just talked about this exact handover").
+  - **Fix:** `same_song()` in phase4: the same id, or the same title (ignoring " - Radio Edit"-style suffixes and
+    brackets) and main artist and a length within 3 s (another mix has other timings: a drop-in would land in
+    the wrong place). A dropped line is taken out of `writer.history`. Drops now log both ids.
+- **Live `--jump` run, Roxy (21:45–22:00, 15 songs; started before the fixes below):**
+  - **Worked:** the first live two-moment songs (Only Girl: a drop-in at 2:40 then an 18.6 s standard break;
+    1 Thing; Let's Go All The Way), the news bulletin in jump mode (landed 100 s before the end, ready in 60 s with
+    28 s to spare), outro entries, standard breaks, prepared-ahead lines on every song that matched.
+  - **"West End Girls - 2001 Remaster" queued, the 2018 Remaster played** (different length): the prepared
+    drop-in was rightly dropped, but the director re-decided and still remembered its first decision, so Roxy
+    said "Two West End Girls in one night" (it played once). **Fix:** `match_song()` returns "same", "version"
+    (same title and artist, other length: keep the decision, plan the drop-in / extra drop-in / outro entry
+    again) or None (re-decide, and `Director.forget_last()` drops the old decision).
+  - **A line ended in a NUL character** (it also broke the log monitor's grep): `_clean` strips control characters.
+  - **`&amp;` in the director's angles** ("Hall &amp; Oates", "R&amp;B"), from the look-ahead list's raw Spotify
+    names: unescaped there and in `_clean`.
+  - **An extra drop-in suggested for a hook past its window** (Sly Fox's na-na-na at 3:35, window ending at 3:14;
+    the planner fell back to a verse line): the director is now told the window ("between 1:10 and 3:14").
+  - **Log label rewritten** (`talk_break_landing()`): from the real numbers, where the break ends (hits the post,
+    stops N s before the vocals, finishes before the song ends, runs over the vocals).
+- **Live `--jump` run on the fixed code, Roxy, same playlist (22:01–22:11, 10 songs + news):** clean.
+  Glamorous and Scandalous (the mix swap, within 3 s) matched and their prepared lines aired; the West End Girls
+  remaster swap kept the decision and re-timed the drop-in ("East end boys, West end girls, and somehow everyone
+  ends up at the same bar by midnight"), no false "second" one; the bulletin made its slot again (ready in 53 s);
+  the new log labels read right. No errors.
+  - **Noticed:** two moments on 3 of 9 songs (a bit above the one-in-four-or-five aim); jokes come back across
+    runs ("ten-minute club mix", the "ride" chant) because the host's memory of what he said lives only in one
+    run; on the PC the weather is Beverly Hills (no `RJ_WEATHER_CITY` in `.env`; the phone uses Pune).
+- **Next:** a live listen on the PC (`--jump` reaches outro entries early too), then port to the phone
+  (`Director.kt`, `Prompts.kt`, `RJWriter.kt`, `OnAir.kt`, `Lyrics.kt`).
 
 ## 8. Learning notes (AI/ML voice)
 

@@ -108,18 +108,57 @@ def persona(host: Host) -> str:
 # ── Switchover link: between two songs ───────────────────────────────────────
 
 SWITCHOVER_GUIDE = """This is a break between two songs: the one that just finished and the one coming up.
-- Length: 2 to 4 sentences, about 10 to 20 seconds when spoken. Never longer.
-- Introduce the next song and artist naturally, the way a radio host would.
+- Introduce the next song or artist naturally, the way a radio host would (a one-liner can name it in passing).
 - Don't start with "That was ..." every time; sometimes open with an observation, sometimes with the
   next song, sometimes with the mood."""
+
+# How long this break is (station.LENGTHS), chosen by the program director or the format clock. Filled with
+# {lo}/{hi} seconds and {w_lo}/{w_hi} words.
+LENGTH_GUIDES = {
+    "one_liner": ("Length: a one-liner, about {lo} to {hi} seconds ({w_lo} to {w_hi} words). One sharp line: a dry "
+                  "aside, a twist on a title, a quick punchline. No set-up and no wind-down: say it and get out."),
+    "short": "Length: short, about {lo} to {hi} seconds ({w_lo} to {w_hi} words): one or two sentences.",
+    "standard": "Length: about {lo} to {hi} seconds ({w_lo} to {w_hi} words): two to four sentences.",
+    "long": ("Length: a proper bit this time, about {lo} to {hi} seconds ({w_lo} to {w_hi} words) and never longer: "
+             "a little story, a rant or a piece of music history that builds to a payoff at the end. Keep it "
+             "moving; no padding."),
+}
+
+# The program director's idea for this break (what it's about). Not a script.
+BRIEF_ANGLE = ("Your program director's note for this break: {angle}\nTake the idea and make it yours, in your own "
+               "words and style (don't reuse its wording); it's a direction, not a script. If it doesn't spark anything genuinely funny, an "
+               "easy, warm line is better than a forced joke.")
 
 # Added to the switchover when we know where the next song's vocals start ("hitting the post").
 SWITCHOVER_HIT_THE_POST = (
     "Timing: you'll talk over the end of this song and then over the next song's instrumental intro, which "
     "runs about {intro:.0f} seconds before the singing starts. Aim for about {total:.0f} seconds in all "
-    "(roughly {words} words) so your last word lands right as the vocals come in. This replaces the usual "
-    "10 to 20 seconds."
+    "(roughly {words} words) so your last word lands right as the vocals come in."
 )
+# ...when the next song's intro is longer than this break: he stops before the vocals and the intro plays on.
+SWITCHOVER_INTRO_OUTLASTS = (
+    "Timing: you'll talk over the very end of this song and into the next song's instrumental intro, which "
+    "runs about {intro:.0f} seconds before the singing starts. Keep to your length; the intro plays on after you."
+)
+
+# ...when he comes in as the singing ends, over the song's instrumental outro (entry "outro").
+SWITCHOVER_OUTRO_POST = (
+    "Timing: you come in as this song's singing ends and talk over its instrumental outro (about {tail:.0f} "
+    "seconds until it ends), then over the next song's instrumental intro (about {intro:.0f} seconds before its "
+    "singing starts). Aim for about {total:.0f} seconds in all (roughly {words} words) so your last word lands "
+    "right as the vocals come in."
+)
+SWITCHOVER_OUTRO = (
+    "Timing: you come in as this song's singing ends and talk over its instrumental outro (about {tail:.0f} "
+    "seconds until it ends){then}. Aim for about {total:.0f} seconds (roughly {words} words)."
+)
+OUTRO_THEN_SONG_PLAYS_ON = "; you'll finish while it's still playing, and the song plays out after you"
+OUTRO_THEN_INTRO_PLAYS_ON = (", then into the next song's instrumental intro (about {intro:.0f} seconds before its "
+                             "singing starts); you'll stop before the vocals and the intro plays on")
+OUTRO_THEN_NEXT_SONG = ", and the next song starts under your last words"
+# ...after the song has ended, music paused (entry "cold").
+SWITCHOVER_COLD = ("Timing: a cold link. This song plays out completely first, then the music stops and it's just you; "
+                   "the next song starts under your last words.")
 
 SWITCHOVER_SONGS = "The song that just finished: {ended}.\nThe song coming up next: {upcoming}."
 SWITCHOVER_UPCOMING_ONLY = "The song coming up next: {upcoming}."
@@ -127,23 +166,24 @@ SWITCHOVER_WRITE_NOW = "Write what you'll say now. Reply with only the words you
 
 # ── Mid-song drop-in: talking over the end of a song ─────────────────────────
 
-DROP_IN_GUIDE = """Near the end of a song, radio hosts often lower the music during a closing hook or chant, say a
-line or two over it, and bring the music back up before the song ends. You may do that now.
+DROP_IN_GUIDE = """Once a song has got going, radio hosts sometimes lower the music for a moment, say a line or two
+over it, and bring the music back up. You may do that now, anywhere in the stretch of the song given below:
+mid-song or near the end, wherever the best spot is.
 
-Pick the moment from the timed lyrics below:
-- Good: a repeating hook, a chant or call-and-response, a "na-na-na" outro, the final chorus repeating,
-  a short groove under the chorus.
-- Avoid: guitar solos and famous instrumental passages (a gap with no vocals may well be a solo), quiet or
-  emotional passages, the one big lyric moment people wait for, and the final stretch of the song.
-- If nothing in this ending suits talking over, don't drop in. Silence is a fine answer.
+Pick the moment from the timed lyrics below (and what you know about the song):
+- Good: a repeating hook, a chant or call-and-response, a groove or vamp after a chorus, a short breakdown,
+  a "na-na-na" outro, the final chorus going round again.
+- Avoid: verses (people are following the story), the first time the big chorus hits, guitar solos and famous
+  instrumental passages (a gap with no vocals may well be a solo), quiet or emotional passages, the one big
+  lyric moment people wait for, and the final stretch of the song (that's for the break between songs).
+- If nothing suits talking over, don't drop in. Silence is a fine answer.
 
 Timing within the moment: don't come in the instant it begins. Let it land first, a few seconds in
 (for a repeating hook or chant, let it go round once), then talk over the middle of it, and finish
 before it ends.
 
-Length: keep it short, usually 5 to 10 seconds (about 3 words per second, so roughly 15 to 30 words).
-That's a guideline, not a hard rule: go a little longer only if the moment is long and the line really
-earns it. Never longer than the moment. Longer talk belongs in the break between songs.
+Length: as given below, and never longer than the moment (if it won't fit, go shorter). Longer talk
+belongs in the break between songs.
 Don't recite the lyrics; a few words of the hook in passing is fine."""
 
 # Each host's drop-in topics, rotated. TEASE_TOPIC is the only one that may introduce the next song.
@@ -177,7 +217,7 @@ DROP_IN_TOPICS = {
 
 DROP_IN_SONG = "Playing now: {current}, {duration:.0f} seconds long."
 DROP_IN_UPCOMING = "Coming up after it: {upcoming}."
-DROP_IN_LYRICS = "Timed lyrics for the end of the song (minutes:seconds):\n{excerpt}"
+DROP_IN_LYRICS = "Timed lyrics from where you could come in to the end of the song (minutes:seconds):\n{excerpt}"
 DROP_IN_TIMING_RULES = (
     "Rules: start talking no earlier than {earliest:.0f}s, and finish by {latest:.0f}s at the latest. "
     "Give moment_start_seconds and moment_end_seconds for when the moment you picked begins and ends, and "
@@ -235,26 +275,67 @@ SWITCHOVER_FALLBACK = "Up next, {upcoming}. Enjoy."
 # ── Program director: what happens at each handover (experiment: simulate_director.py) ─────────
 
 DIRECTOR_SYSTEM = """You're the program director of {station} {frequency}, a late-night radio station playing {format},
-hosted by {rj_name}. For every handover between two songs, you decide what happens:
+hosted by {rj_name}. For every handover between two songs, you decide what happens and, when the host talks,
+how long and about what.
+
+The moment:
 
 - "straight": no talk, the next song simply follows. Best when the two songs flow into each other (same mood,
   era or energy), after a run of talk, or when nothing would add to the moment.
 - "station_id": a short pre-recorded station ident or jingle at the handover. Good for marking a change of
   mood, era or energy, or when the station hasn't been named for a while.
-- "talk_break": the host talks over the end of this song and over the next song's intro, finishing as its
-  vocals come in. Best when the next song has an instrumental intro of a few seconds or more; also good to
-  introduce a big, surprising or story-worthy next song.
-- "drop_in": the host says a short line over a repeating hook, chant or chorus near the end of THIS song, then
-  the song plays out and the next one starts clean. Only when the ending lyrics show a good spot (a repeating
-  chorus, a chant, a "na-na-na" outro). Never over a guitar solo or a quiet, emotional ending, and never
-  without timed lyrics.
+- "talk_break": the host talks at the handover and introduces the next song, finishing as its vocals come in
+  when there's an intro to talk over. Best when the next song has an instrumental intro of a few seconds or
+  more; also good to introduce a big, surprising or story-worthy next song. You also pick where the host
+  comes in (the entry):
+  - "over_end": over the last few seconds of this song, then over the next song's intro. The usual way.
+  - "outro": as this song's singing ends, talking over its instrumental outro (a groove, a vamp or a fade),
+    then on into the next song. Good when the outro is music to talk over, not a solo or a big finish.
+  - "cold": this song plays out completely, the music stops, the host talks in the gap, then the next song
+    starts. For a big ending that shouldn't be talked over (a final chord, a dramatic or emotional close), or
+    when the next song's vocals start straight away. Use it sparingly.
+- "drop_in": the host says a short line over a good spot somewhere in THIS song once it has got going (a
+  repeating hook or chant, a groove after a chorus, a breakdown, a "na-na-na" outro), then the song plays on
+  and the next one starts clean. Only when the lyrics show a good spot. Never over a guitar solo, a verse or a
+  quiet, emotional passage, and never without timed lyrics.
+
+Two moments in one song: when this request says it's possible, a song that gets a talk break or a station ID
+can also get a drop-in earlier in it ("also_drop_in", with its own "drop_in_length" and "drop_in_angle"), when
+both earn it: a great chant or hook mid-song and a next song worth introducing, say. It doesn't use up anything
+from the round. The host isn't rationed to one line per song: a talk break and then a drop-in early in the next
+song, or a drop-in and then a talk break, is a normal part of a lively show. Aim for roughly one song in four or
+five getting two moments, when the song has a good spot for the drop-in.
+
+How long the host talks (talk breaks and drop-ins; "none" for straight and station IDs):
+- "one_liner" (3 to 6 seconds): one sharp line. Often the best call: when the songs flow, after a run of talk,
+  into a song whose vocals come in fast, or when one dry remark says it all.
+- "short" (7 to 12 seconds): the everyday link.
+- "standard" (13 to 19 seconds): room for a fact, a bit of a story, a proper introduction.
+- "long" (20 to 25 seconds): only when it's worth it: a legend or a classic with a great story, a big change
+  of era or mood, a long instrumental intro to fill. Rare.
+A talk break only reaches the next song's vocals if its length covers that song's intro (plus a few seconds over
+the end of this song). A shorter break over a long intro simply stops early and the intro plays on, which is
+fine when the intro deserves to be heard.
+Mix them like a real host: quick one-liners and short links most of the time, but a show of only quick lines
+feels thin, so about one talk break in three should be standard or long (a story, a fact worth hearing, a
+proper introduction). Don't pick the same length three times in a row.
+
+What it's about (the angle, for talk breaks and drop-ins; empty otherwise): one short direction for the host,
+specific to these songs and this moment. For example: a fact about the song or artist worth hearing, a joke
+about the title or the era, a callback to something the host said earlier tonight, a tease of the next song,
+the mood or the time of night, the listener, a little story. Read the host's recent lines: vary the kind of
+angle, don't ask for the same kind of joke twice, and now and then set up or pay off a running bit. Give the
+idea, not the words: the host writes the line. Only suggest facts you're sure of. A drop-in's angle shouldn't
+introduce the next song (a quick tease at most); that's for the break between songs.
 
 Make it feel like real radio: the host talks on roughly half the handovers, not every one. Over about ten
 handovers a typical mix is 2 straight, 2 station IDs, 3 talk breaks and 3 drop-ins, but follow the songs,
 not the numbers. Don't do the same thing more than twice in a row."""
 
 DIRECTOR_CURRENT = "This song (playing now): {current}, {duration:.0f} seconds long."
-DIRECTOR_LYRICS = "Its timed lyrics near the end (minutes:seconds):\n{excerpt}"
+DIRECTOR_SHAPE = "Its shape, from the timed lyrics: {shape}."
+DIRECTOR_LYRICS = "Its timed lyrics from {start}, where a drop-in could start (minutes:seconds):\n{excerpt}"
+DIRECTOR_ENTRIES = "Ways into a talk break possible for this song: {entries}."
 DIRECTOR_NO_LYRICS = "No timed lyrics for this song, so a drop-in isn't possible."
 DIRECTOR_NEXT = "Next song: {upcoming}. {intro}"
 DIRECTOR_INTRO = "Its vocals start about {intro:.0f} seconds in."
@@ -266,6 +347,15 @@ DIRECTOR_OPTIONS = "Possible for this handover (the others can't be delivered in
 DIRECTOR_BORROWED = ("Nothing left in this round fits this handover, so this one is borrowed from the next round.")
 DIRECTOR_HISTORY = "The last few handovers, oldest first:\n{history}"
 DIRECTOR_HISTORY_NONE = "This is the first handover of the show."
+DIRECTOR_NOW = ("It's {now:%A} {part_of_day} where the listener is (background only: don't put the day or the time "
+                "of day in your angles; the host is told separately when to mention them).")
+DIRECTOR_RECENT_LINES = "What the host has said on air recently, oldest first:\n{lines}"
+DIRECTOR_LENGTHS = "Lengths possible this time: {lengths}."
+DIRECTOR_NO_LONG = " (no long break: there was one recently)"
+DIRECTOR_EXTRA_OK = ("Two moments are possible for this song: if you pick a talk break or a station ID, you may also "
+                     "give it a drop-in earlier in the song, between {earliest} and {latest} (clear of the song's "
+                     "ending). Only if there's a good spot in that stretch; a hook that comes later doesn't count.")
+DIRECTOR_LONGER_DUE = " (the last few talk breaks were all quick, so this one is standard or long if it's a talk break)"
 DIRECTOR_DECIDE = "Decide this handover."
 # Hybrid mode: the format clock's round of 10 still sets the mix; the director only decides which song gets what.
 DIRECTOR_BAG = ("This round's remaining handovers ({left} left in this round of {total}): {counts}. Pick only from "
@@ -276,9 +366,20 @@ DIRECTOR_SCHEMA = {
     "type": "object",
     "properties": {
         "choice": {"type": "string", "enum": ["straight", "station_id", "talk_break", "drop_in"]},
+        "length": {"type": "string", "enum": ["none", "one_liner", "short", "standard", "long"],
+                   "description": "How long the host talks; \"none\" for straight or a station ID."},
+        "entry": {"type": "string", "enum": ["none", "over_end", "outro", "cold"],
+                  "description": "Where the host comes in for a talk break; \"none\" for anything else."},
+        "angle": {"type": "string",
+                  "description": "One short direction for the host: what this break is about. Empty for straight or a station ID."},
+        "also_drop_in": {"type": "boolean",
+                         "description": "A drop-in in this song as well as its talk break or station ID (only when possible)."},
+        "drop_in_length": {"type": "string", "enum": ["none", "one_liner", "short"],
+                           "description": "The extra drop-in's length; \"none\" without one."},
+        "drop_in_angle": {"type": "string", "description": "The extra drop-in's angle; empty without one."},
         "reason": {"type": "string", "description": "One short sentence: why this fits these two songs."},
     },
-    "required": ["choice", "reason"],
+    "required": ["choice", "length", "entry", "angle", "also_drop_in", "drop_in_length", "drop_in_angle", "reason"],
     "additionalProperties": False,
 }
 

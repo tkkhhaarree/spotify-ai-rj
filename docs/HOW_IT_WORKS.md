@@ -50,7 +50,7 @@ these constraints:
 | **We can't touch Spotify's audio** (DRM). No raw stream, no mixing. | The voice plays as a **separate audio stream**. To make room for it, we **control** Spotify: dip its volume, pause it, skip it. On the phone, the dip uses Android **audio focus ducking**. |
 | **Spotify's audio analysis is closed to new apps** (403). There's no beat or section data. | We use **timed lyrics** from LRCLIB in its place. "When does singing start" = where the intro ends; repeated lines near the end = hooks to talk over. |
 | **We only see the player through polling** (`GET /me/player`), with network delay. | A **polling loop**: timing from the polled position plus the local clock, request-midpoint timestamps, and short timeouts on last-moment checks. |
-| **Writing (Claude) and voicing (TTS) take seconds**: about 5s for Claude; voicing at about 2× faster than real time on the PC, but 0.42× (slower than real time) on the phone. | Every line is **prepared ahead** of its moment: about 45s ahead on the PC, 2 minutes ahead on the phone, and a full song ahead for news. |
+| **Writing (Claude) and voicing (TTS) take seconds**: about 5s for Claude; voicing at about 2× faster than real time on the PC, but 0.42× (slower than real time) on the phone. | Every line is **prepared ahead** of its moment: on the PC a whole song ahead (one ahead: the next song's lines are written and voiced while this one plays), on the phone 2 minutes ahead, and a full song ahead for news. |
 | **LLMs are creative but not reliable** at counting, timing and rationing. | **Code decides** anything with a rule (how often, when, what's possible); **Claude decides** wording and judgement (what to say, which hook works). |
 | **The phone is a mid-range Android** (Redmi Note 11T), with an aggressive battery manager (MIUI). | A foreground service with a wake lock, one voice engine at a time, and conservative lead times. |
 
@@ -141,14 +141,23 @@ sequenceDiagram
 Both versions run the same loop. It polls Spotify every ~0.25–2 seconds (faster near a moment) and keeps a small
 amount of **per-song state**.
 
+> **PC vs phone (Nov 10, 2026):** the PC (`phase4.py`) has the newer show described in this section and in §5 and
+> §8.3: the director's brief (moment + length + angle + entry), drop-ins anywhere in the song, talk-break entries,
+> two moments in one song, and preparing **one song ahead**. The phone (`OnAir.kt`) still runs the earlier
+> version (one moment per song, fixed lengths, prepared just in time); the port is next.
+
 ```mermaid
 flowchart TD
     W["Waiting: nothing playing"] --> N["New song: track id changed"]
-    N --> D["Decide kind: news, director or format clock"]
+    N --> M{"Prepared during the last song for this song?"}
+    M -- "yes (same song, or another copy of it)" --> U["Use that brief and its prepared lines"]
+    M -- "no" --> D["Decide now: news, director or format clock"]
+    U --> P
     D -- "straight" --> X["Done"]
     D -- "drop-in: plan now" --> P["Preparing: write + voice the line"]
     D -- "others: when the lead time is reached" --> P
     P --> R["Ready"]
+    R -- "this song's moments are ready" --> A["One ahead: decide + prepare the next song's moments"]
     R -- "position reaches the start time" --> O["On air: voice plays, Spotify ducked"]
     O --> X
     X -- "track id changes" --> N
@@ -164,19 +173,30 @@ flowchart TD
 | `plan_future` → `plan` | The drop-in being prepared, then ready |
 | `switch_future` → `switch` | The talk break, ident or news being prepared, then ready (a "switch" = a handover between songs) |
 | `done` | This song's moment has happened, or been given up |
+| `length`, `angle`, `entry` | From the brief: how long he talks, what about, and where a talk break comes in (PC) |
+| `extra`, `extra_plan` | A second moment: a drop-in earlier in a song that also gets a talk break or ID (PC) |
+| `ahead` | The next song's brief and its moments being prepared during this song (PC) |
 
 **On each poll:**
 1. **Read playback:** track, `progress`, `remaining = duration − progress`.
 2. **If the track changed:**
-   - cancel anything in progress,
-   - **decide `kind`**: news if due, else the director (if on), else `clock.next()`,
-   - if `drop_in`, start planning immediately (it needs the whole song).
-3. **Drop-in:** when the plan is ready, wait until its start time, then `drop_in()`. If Claude found no good spot,
-   switch `kind` to `talk_break`.
-4. **Talk break / station ID / news:** when `remaining ≤ lead time`, start preparing. When ready, and when
-   `remaining ≤ start_before_end`, go **on air**.
+   - if the next song was prepared during the last one (`ahead`) and this is that song, **use its brief and its
+     prepared lines** (`match_song`: the same id, or the same title and artist, since Spotify sometimes plays
+     another copy than its queue showed; another copy with a different length keeps the brief but re-times the
+     drop-in);
+   - otherwise cancel what was prepared (and take its line out of the host's memory) and **decide now**: news if
+     due, else the director (if on), else the format clock with a random length;
+   - if `drop_in` (or an extra drop-in), start planning immediately unless it's already prepared.
+3. **One ahead:** once this song's moments are ready, decide the next song's brief and write + voice its drop-in
+   or talk break in the background, on the same single worker. Songs due a news bulletin are skipped.
+4. **Extra drop-in, then drop-in:** when a plan is ready, wait until its start time, then `drop_in()`. If Claude
+   found no good spot for the main drop-in, switch `kind` to `talk_break`; an extra drop-in is just skipped.
+5. **Talk break / station ID / news:** when `remaining ≤ lead time`, start preparing (unless prepared ahead; a
+   talk break prepared ahead is checked then, and rewritten if the song after it has changed). When ready, and
+   when `remaining ≤ start_before_end`, go **on air**.
 
-`phase4.py: main()` is that loop. On the phone it's `OnAir.run()`, a coroutine.
+`phase4.py: main()` is that loop. On the phone it's `OnAir.run()`, a coroutine. Everything the PC show prints also
+goes to `logs/show-<date>.log`.
 
 ---
 
@@ -224,12 +244,31 @@ start_before_end = clamp(speech − intro, 2s, 25s)
 ```
 
 The RJ starts `start_before_end` seconds before song A ends. Song A plays out, song B starts **by itself**, and
-he finishes `intro` seconds into song B, exactly on the vocals. Claude is told the target length up front
-(`(10 + intro)` seconds, about 3 words a second), so the line comes out roughly right.
+he finishes `intro` seconds into song B, exactly on the vocals. Claude is told the target length up front, about
+3 words a second, so the line comes out roughly right.
+
+**The target length comes from the break's length** (PC, `writer.post_total`): one-liner 3–6s, short 7–12s,
+standard 13–19s, long 20–25s (`station.LENGTHS`; 25s is the ceiling). It aims to cover the intro plus ~4s of
+song A, within that range. **If the intro is longer than the break**, he stops before the vocals and the intro
+plays on, which is fine (the director knows this when it picks a short break over a long intro).
 
 **If the next song sings straight away** (intro < 1.5s), or we don't know, it's a **normal link**: start
 `TALK_OVER` seconds before the end, pause song A at its end, and start song B under his last few words
 (`overlap`), at low volume, then swell it up.
+
+**Where he comes in (the entry, PC):** the director also picks one of three ways into a talk break:
+```
+over_end (as above)  song A ──────────────╲ 🎙 ─────| song B intro ──| vocals
+outro                song A ── last sung line | 🎙 instrumental outro ─| song B …
+                                              ↑ in 0.5s after the singing ends (outro of 6–30s only)
+cold                 song A ──────────────────────| ⏸ 🎙 (just the voice) ┌ song B
+                                                                        ↑ under his last words
+```
+- **`outro`:** `director.outro_tail()` finds where the singing ends (`lyrics.vocals_end`). The break is sized by
+  `writer.outro_plan()` to cover the outro plus the next song's intro, bringing a too-long length down. It's
+  prepared that much earlier.
+- **`cold`:** for a big ending that shouldn't be talked over. Song A plays out and pauses, he talks, song B swells
+  in under his last words (`COLD_START_S`).
 
 ### Drop-in
 ```
@@ -237,8 +276,12 @@ song A ── verse ── [ chorus / chant ────────────
                          ↑ +2.5s "let it land"
                          🎙 "Shoulders at least. I can tell." (music dipped)
 ```
-1. **Claude reads the timed lyrics** of the last ~100s (`ending_excerpt`) and returns JSON: the moment's
-   start/end, when to start talking, and the line. It is allowed to say "no good spot".
+1. **Claude reads the timed lyrics** and returns JSON: the moment's start/end, when to start talking, and the
+   line. It is allowed to say "no good spot". On the phone it reads the last ~100s (`ending_excerpt`). On the PC
+   it reads the **whole song** from where a drop-in could start (`writer.drop_in_window`: from when it can be
+   ready, and at least 30s in, to 15s before the end) and can pick a mid-song spot (a groove after a chorus, a
+   breakdown, a chant going round), with verses, the first big chorus and solos to avoid. A line under 3 words
+   or a start outside the window is refused before voicing.
 2. **The line is voiced.** Only then do we know its real length.
 3. **`fit_drop_in`** adjusts the start: at least `SETTLE_IN_S` (2.5s) into the moment, moved earlier if the line
    would run past the moment's end.
@@ -247,6 +290,17 @@ song A ── verse ── [ chorus / chant ────────────
 
 During the line, the music **dips**. The PC uses Spotify volume (to 80%). The phone uses Android audio-focus
 ducking, *or* skips the dip if the music is quiet, measured by `LevelMeter` (see §8.10).
+
+### Two moments in one song (PC)
+```
+song A ── [ chant ] ──────────────────────────╲ 🎙 talk break ──| song B
+              🎙 extra drop-in                ↑ the song's ending as usual
+              ↑ finishes ≥ 45s before the end (DROP_IN_BEFORE_BREAK_S)
+```
+A song that gets a talk break or a station ID can also get a drop-in earlier in it (`brief["extra"]`), prepared
+like any drop-in. Code only blocks what can't be delivered (timed lyrics and room before the ending) and two such
+songs in a row; the director is told the window ("between 1:10 and 3:14") and aims for roughly one song in four
+or five. A talk break followed by a drop-in early in the next song needs nothing special.
 
 ---
 
@@ -460,6 +514,25 @@ flowchart TD
 - **Feasibility** is decided in code, because Claude spent a talk break on an 8s intro while seeing a 30s intro
   coming. It's bad at timing arithmetic.
 
+**The brief (PC, Nov 10).** The director now answers with a whole brief, not just the moment:
+
+| Field | What it is | Guardrail in code |
+|---|---|---|
+| `choice` | straight / station ID / talk break / drop-in | the clock's round + feasibility, as above |
+| `length` | one-liner, short, standard or long (3–25s) | `format_clock.Lengths`: drop-ins at most short; one long in `LONG_EVERY = 8`; after `SHORT_RUN_MAX = 3` quick talk breaks, the next is standard or long; a disallowed length comes down to the nearest allowed one |
+| `angle` | one short direction for the host: a fact, a joke on the title or era, a callback, a tease, the mood | the host gets it as "a direction, not a script" and is told not to reuse its wording |
+| `entry` | over_end / outro / cold (talk breaks) | outro only when the song has a 6–30s instrumental outro and time to prepare |
+| `also_drop_in` + its length and angle | a second moment in this song | only when there's room before the ending, never two such songs in a row |
+
+**What it sees:** the song's shape from its timed lyrics (`lyrics.shape`: where the vocals start, stretches
+without vocals, where the singing ends), the song's timed lyrics from where a drop-in could start, the next song
+and its intro, 4 songs ahead, the last 6 decisions, **the host's last 8 lines on air** (to vary angles and set up
+callbacks), which lengths and entries are possible, and the day and part of day as background only (when it put
+"Tuesday afternoon" in its angles, it became a tic, overriding the host's own rationing of time mentions).
+
+**One ahead:** the director decides the *next* song's brief as soon as this song's moments are ready, so its
+lines can be written and voiced in the background (§4).
+
 ### 8.4 Timed lyrics (`lyrics.py` / `Lyrics.kt`)
 - **`fetch(title, artist, album, duration, track_id)`:**
   - **Lookup:** LRCLIB's exact `/api/get` first; if that fails, `/search`, accepting a result whose length is
@@ -646,7 +719,7 @@ anything:
 | Tool | Checks |
 |---|---|
 | `plan_dropins.py [--from N]` | Drop-in picks over a whole playlist, with timing verdicts |
-| `simulate_director.py [--bag] [--ahead 4] [--queue]` | The director's choices vs the format clock |
+| `simulate_director.py [--lines] [--limit N] [--host X] [--queue]` | The real `Director` over a playlist: each brief (moment, length, entry, angle, extra drop-in) and, with `--lines`, the line each produces; then the mix of moments, lengths and entries |
 | `simulate_news.py [--voice]` | News fetching, the writer, fact use, assembled bulletins |
 | `preview_persona.py --host X` | Six links for a persona (tone, tics, facts) |
 | `voice_audition.py --set X` | Candidate voices for a host |
@@ -670,10 +743,17 @@ The phone logs everything under the tag `SpotifyRJ`. The listening sessions were
 3. **Prepare ahead rather than stream.**
    - *Why:* simpler and robust. Timing needs the line's real length, which you only know after voicing.
    - *Cost:* the time checks get stale, fixed by writing for the air time.
+   - *Later (PC): a whole song ahead.* Writing and voicing are the slow part, so the next song's lines are made
+     while this one plays. The cost: wasted work when the song changes, and a subtle bug class. Spotify sometimes
+     plays another copy than its queue showed, so "is this the song I prepared for?" needs a title, artist and
+     length match, and a dropped line must leave the host's memory, or the director thinks it was said ("Two West
+     End Girls in one night").
 4. **Code for rules, LLM for creativity.** Pet names, swearing, time rounding, the director's feasibility and the
    news dates all moved from the prompt into code after the prompt-only versions failed in tests.
 5. **A hybrid director** (clock quota + LLM placement) rather than free LLM choice. The free choice
-   over-talked: 18 of 19 handovers.
+   over-talked: 18 of 19 handovers. Later it got more say (length, angle, entry, a second moment), each with a
+   guardrail in code: left free, it picked 12 short breaks in a row, and declined the second moment every time
+   when told "don't overdo it".
 6. **Timed lyrics as a structure signal**, because the audio analysis was closed. The cost: songs without synced lyrics
    get no drop-in and no hit-the-post timing, and fall back gracefully to a talk break or a normal link.
 7. **A shuffle bag rather than random choice:** an exact mix and no streaks.

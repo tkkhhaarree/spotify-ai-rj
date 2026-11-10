@@ -30,13 +30,19 @@ GTA radio hosts.
   3 drop-ins, in shuffled order.
 - **Talk breaks that "hit the post":** the RJ talks over the end of a song and the next song's intro, timed from
   timed lyrics (LRCLIB) so the last word lands as the vocals start.
-- **Drop-ins:** a short line over a chorus or chant near the end of a song. Claude picks the moment from the
-  timed lyrics, and the music dips under the voice.
+- **Drop-ins:** a short line over a chorus or chant. Claude picks the moment from the timed lyrics (anywhere in
+  the song on the PC, near the end on the phone), and the music dips under the voice.
 - **Station IDs:** spoken idents, plus synthesized jingles (`jingle.py`) on every other ID.
 - **News bulletins (1 in 10 songs):** real music and celebrity news from RSS feeds, plus one web-searched story
   about the next song's artist, plus the weather. Written in the host's own words and wrapped in news jingles.
 - **Program director (optional):** Claude chooses which song gets which moment, looking at the lyrics, the
-  intros and the next 4 songs, while the format clock still sets the mix.
+  intros and the next 4 songs, while the format clock still sets the mix. On the PC it writes a brief for each
+  break: how long (a one-liner up to 25s), what it's about (an "angle": a fact, a joke, a callback, a tease),
+  where a talk break comes in (over the end, over the outro, or a cold link after the song), and now and then a
+  second moment in the same song. Code keeps the guardrails (no impossible timings, one long break in 8, a longer
+  break after 3 quick ones).
+- **One song ahead (PC):** the next song's lines are written and voiced while this one plays, so they're ready
+  when it starts.
 - **Small touches:** time checks rounded the way radio says them ("coming up to half past nine"), pet names and
   swearing rationed in code, a 10-line memory so jokes don't repeat, loudness-aware music dips (phone), and a
   Skip button.
@@ -58,7 +64,7 @@ GTA radio hosts.
                                           played over / between the songs, Spotify dipped underneath
 ```
 
-Lines are prepared ahead of their moment: about 45s ahead on the PC, and on the phone 2 minutes ahead (a full
+Lines are prepared ahead of their moment: on the PC a whole song ahead, and on the phone 2 minutes ahead (a full
 song ahead for news), because the phone voices at about 0.42× real time.
 
 ## Running it on the PC
@@ -78,8 +84,11 @@ song ahead for news), because the phone voices at about 0.42× real time.
    .venv\Scripts\python phase4.py --host pop       # Roxy
    .venv\Scripts\python phase4.py --host hiphop    # Big Smoke
    ```
-   Options: `--director` (program director), `--no-news`, `--jump` (test mode: skips ahead to each moment).
-   Press **S** to skip whatever the RJ is saying.
+   Options: `--director` (program director, or `RJ_DIRECTOR=1` in `.env`), `--no-news`, `--jump` (test mode:
+   skips ahead to each moment). For example, Roxy with the director in test mode:
+   `.venv\Scripts\python phase4.py --director --jump --host pop`.
+   Press **S** to skip whatever the RJ is saying. Everything the show prints is also saved to
+   `logs/show-<date>.log`. The weather in news bulletins is for `RJ_WEATHER_CITY` (default Beverly Hills).
 
 **Tools:**
 
@@ -88,7 +97,7 @@ song ahead for news), because the phone voices at about 0.42× real time.
 | `voice_audition.py --set <name>` | Render one line in many candidate voices |
 | `preview_persona.py --host <host>` | Write and voice six links for a host |
 | `jingle.py [--host pop] [--news] [--use]` | Synthesize station or news jingles (`--use` puts the picked ones on air) |
-| `plan_dropins.py` / `simulate_director.py` / `simulate_news.py` | Dry runs of drop-ins, the director, and news |
+| `plan_dropins.py` / `simulate_director.py [--lines]` / `simulate_news.py` | Dry runs of drop-ins, the director (with `--lines`, the line each brief produces), and news |
 | `tts_lightweight.py` | Compare fp32 / fp16 / int8 Kokoro |
 | `make_test_playlist.py` | Build the drop-in test playlist |
 

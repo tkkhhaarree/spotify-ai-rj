@@ -1,5 +1,6 @@
 """Decides what the RJ is asked to say, and asks Claude. All prompt text lives in rj/prompts.py."""
 
+import html
 import re
 import json
 import os
@@ -7,24 +8,30 @@ from datetime import datetime, timedelta
 
 import anthropic
 
-from rj import hosts, prompts, station
+from rj import hosts, lyrics, prompts, station
 from rj.hosts import Host
 
 
 def _describe(track: dict) -> str:
     artists = ", ".join(a["name"] for a in track["artists"])
     year = track["album"]["release_date"][:4]
-    return f'"{track["name"]}" by {artists} (album "{track["album"]["name"]}", {year})'
+    # html.unescape: Spotify sent "Joan Jett &amp; the Blackhearts" (the voice would say "amp").
+    return html.unescape(f'"{track["name"]}" by {artists} (album "{track["album"]["name"]}", {year})')
 
 
 def _clean(line: str) -> str:
     """What the voice should read: no stray quote marks, braces or brackets wrapped around (or left
     dangling on) the line, and no HTML-ish tags. (Sonnet once left a JSON "}" at the end of a drop-in
     line, once a "</br>", and once "moment_start_seconds_placeholder".)"""
+    line = html.unescape(line)  # "Hall &amp; Oates" (Spotify's names reach Claude escaped, and it copies them)
     line = re.sub(r"</?[A-Za-z][^>]*>", " ", line)
     line = re.sub(r"[A-Za-z0-9]*_[A-Za-z0-9_]*", " ", line)  # leaked field names (spoken English has no underscores)
+    line = re.sub(r"[​-‏⁠﻿]", "", line)  # zero-width characters (Sonnet ended lines with U+200B)
+    line = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", line)  # control characters (a line once ended in a NUL)
     line = re.sub(r"\s+", " ", line)
-    return line.strip().strip('"“”{}[]').strip()
+    line = line.strip().strip('"“”{}[]').strip()
+    # Leftovers after a closing quote (Sonnet ended a line with `go.”,`): keep the sentence's own punctuation.
+    return re.sub(r'(?<=[.!?])["“”{}\[\],;\s]+$', "", line).strip()
 
 
 _HOURS = ["midnight", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
@@ -89,6 +96,52 @@ def fit_drop_in(plan: dict, speech_s: float) -> tuple[float, str]:
 # How many of the RJ's recent lines he sees, so he doesn't repeat jokes (3 was too few: a
 # favourite joke came back a few songs later).
 RECENT_LINES = 10
+DIRECTOR_RECENT_LINES = 8  # ...and how many the program director sees, to vary angles and plan callbacks
+OVER_A_AIM_S = 4  # hitting the post: talk over at least this much of the ending song, if the length allows
+
+
+def length_guide(length: str) -> str:
+    lo, hi = station.LENGTHS[length]
+    w = station.WORDS_PER_SECOND
+    return prompts.LENGTH_GUIDES[length].format(lo=lo, hi=hi, w_lo=lo * w, w_hi=hi * w)
+
+
+DROP_IN_FIRST_S = 30  # a drop-in comes no earlier than this into the song (let it get going)
+DROP_IN_END_S = 15  # ...and finishes at least this long before the end (the end is for talk breaks)
+DROP_IN_PREP_S = 25  # default time to plan and voice a drop-in (the phone needs more)
+# A drop-in in a song that also has a talk break or station ID at its end finishes at least this long before
+# the end, clear of it (a talk break starts up to 25 s before the end, an outro entry up to 30 s).
+DROP_IN_BEFORE_BREAK_S = 45
+
+
+def drop_in_window(duration_s: float, progress_s: float, prep_s: float = DROP_IN_PREP_S,
+                   before_break: bool = False) -> tuple[float, float]:
+    """Where in the song a drop-in may go: anywhere from when it can be ready (and the song has got going)
+    to DROP_IN_END_S before the end ([before_break]: DROP_IN_BEFORE_BREAK_S, clear of the song's ending)."""
+    return (max(progress_s + prep_s, DROP_IN_FIRST_S),
+            duration_s - (DROP_IN_BEFORE_BREAK_S if before_break else DROP_IN_END_S))
+
+
+def outro_plan(length: str, tail_s: float, intro_s: float | None) -> tuple[str, float]:
+    """A talk break that comes in as the singing ends, over the song's [tail_s] instrumental outro: the
+    length to use and how long it should run. It aims to cover the outro and the next song's intro (landing on
+    its vocals); a length too long for that comes down to one that fits, and one too short just stops sooner."""
+    want = tail_s + (intro_s if intro_s is not None else 3)  # no intro: run a little into the next song
+    order = list(station.LENGTHS)
+    while station.LENGTHS[length][0] > want and order.index(length) > 0:
+        length = order[order.index(length) - 1]
+    lo, hi = station.LENGTHS[length]
+    return length, min(max(want, lo), hi)
+
+
+def post_total(length: str, intro_s: float) -> float | None:
+    """Hitting the post: how long the whole talk break should run (over the end of this song + the next
+    song's [intro_s]), within [length]'s range. None if the intro outlasts the break (he stops before the
+    vocals and the intro plays on)."""
+    lo, hi = station.LENGTHS[length]
+    if intro_s > hi:
+        return None
+    return min(max(intro_s + OVER_A_AIM_S, lo), hi)
 
 
 class RJWriter:
@@ -111,9 +164,9 @@ class RJWriter:
             return prompts.TIME_CHECK.format(now=now, spoken=spoken_time(now), part_of_day=_part_of_day(now.hour))
         return prompts.PART_OF_DAY.format(now=now, part_of_day=_part_of_day(now.hour))
 
-    def _station_id_instruction(self) -> str:
+    def _station_id_instruction(self, length: str | None = None) -> str:
         """Real RJs drop the station name now and then, not every time; we pick which lines do."""
-        if self.lines_said % station.STATION_ID_EVERY != 1:
+        if self.lines_said % station.STATION_ID_EVERY != 1 or length == "one_liner":
             return prompts.STATION_ID_NONE
         use_tagline = self.station_ids_given % station.TAGLINE_EVERY == 0
         self.station_ids_given += 1
@@ -125,9 +178,9 @@ class RJWriter:
         self.taglines_used += 1
         return prompts.STATION_ID_TAGLINE.format(tagline=tagline)
 
-    def _shared(self, on_air_in_s: float = 0.0) -> list[str]:
+    def _shared(self, on_air_in_s: float = 0.0, length: str | None = None) -> list[str]:
         """Time and station instructions for the next thing he says (and count it)."""
-        parts = [self._time_instruction(on_air_in_s), self._station_id_instruction()]
+        parts = [self._time_instruction(on_air_in_s), self._station_id_instruction(length)]
         if self.host.pet_name_every:
             ok = self.lines_said % self.host.pet_name_every == 0
             parts.append(prompts.PET_NAME_OK if ok else prompts.PET_NAME_NONE)
@@ -160,18 +213,37 @@ class RJWriter:
     def choose_moment(self, current: dict, upcoming: dict, lyrics_excerpt: str | None, intro_s: float | None,
                       intro_known: bool, history: list[str], bag: dict[str, int] | None = None,
                       ahead: list[str] | None = None, options: list[str] | None = None,
-                      borrowed: bool = False) -> dict:
-        """[bag]: what's left in the format clock's round (shown to Claude). [options]: the choices allowed
-        (default: whatever is left in [bag], else all four). [borrowed]: none of [options] is left in the
-        round, so this one comes from the next round."""
+                      borrowed: bool = False, lengths: dict[str, list[str]] | None = None,
+                      song_shape: str | None = None, lyrics_from: float = 0.0,
+                      entries: list[str] | None = None,
+                      extra_ok: tuple[float, float] | None = None) -> dict:
         """Ask Claude, as the station's program director, what this handover gets:
-        {"choice": "straight" | "station_id" | "talk_break" | "drop_in", "reason": ...}."""
+        {"choice": "straight" | "station_id" | "talk_break" | "drop_in", "length": "none" | "one_liner" | ...,
+        "entry": "none" | "over_end" | "outro" | "cold", "angle": what the host talks about, "reason": ...}.
+
+        [lyrics_excerpt]: the song's timed lyrics from [lyrics_from] seconds on (where a drop-in could go).
+        [song_shape]: lyrics.shape() of the song. [entries]: the ways into a talk break that can be delivered
+        (the caller corrects one that isn't). [extra_ok]: (earliest, latest) seconds when this song may also get
+        a drop-in alongside a talk break
+        or station ID ("also_drop_in", "drop_in_length", "drop_in_angle" in the reply).
+
+        [bag]: what's left in the format clock's round (shown to Claude). [options]: the choices allowed
+        (default: whatever is left in [bag], else all four). [borrowed]: none of [options] is left in the
+        round, so this one comes from the next round. [lengths]: the lengths allowed per kind of moment
+        (shown to Claude; the caller corrects a length that isn't allowed)."""
         s = self.host.station
         system = prompts.DIRECTOR_SYSTEM.format(station=s.name, frequency=s.frequency, format=s.format,
                                                rj_name=self.host.rj_name)
         duration = current["duration_ms"] / 1000
-        parts = [prompts.DIRECTOR_CURRENT.format(current=_describe(current), duration=duration)]
-        parts.append(prompts.DIRECTOR_LYRICS.format(excerpt=lyrics_excerpt) if lyrics_excerpt else prompts.DIRECTOR_NO_LYRICS)
+        now = datetime.now()
+        parts = [prompts.DIRECTOR_NOW.format(now=now, part_of_day=_part_of_day(now.hour)),
+                 prompts.DIRECTOR_CURRENT.format(current=_describe(current), duration=duration)]
+        if song_shape:
+            parts.append(prompts.DIRECTOR_SHAPE.format(shape=song_shape))
+        if lyrics_excerpt:
+            parts.append(prompts.DIRECTOR_LYRICS.format(start=lyrics.mmss(lyrics_from)[:-2], excerpt=lyrics_excerpt))
+        else:
+            parts.append(prompts.DIRECTOR_NO_LYRICS)
         if not intro_known:
             intro = prompts.DIRECTOR_INTRO_UNKNOWN
         elif intro_s is None or intro_s < 1.5:
@@ -182,7 +254,29 @@ class RJWriter:
         if ahead:
             parts.append(prompts.DIRECTOR_AHEAD.format(ahead="\n".join(ahead)))
         parts.append(prompts.DIRECTOR_HISTORY.format(history="\n".join(history)) if history else prompts.DIRECTOR_HISTORY_NONE)
+        if self.history:
+            said = "\n".join(f"- {line}" for line in self.history[-DIRECTOR_RECENT_LINES:])
+            parts.append(prompts.DIRECTOR_RECENT_LINES.format(lines=said))
+        if lengths:
+            shown = []
+            for kind in ("talk_break", "drop_in"):
+                if lengths.get(kind) and (options is None or kind in options):
+                    names = ", ".join(lengths[kind])
+                    if kind == "talk_break" and "one_liner" not in lengths[kind]:
+                        names += prompts.DIRECTOR_LONGER_DUE
+                    elif kind == "talk_break" and "long" not in lengths[kind]:
+                        names += prompts.DIRECTOR_NO_LONG
+                    shown.append(f"{kind.replace('_', ' ')}: {names}")
+            if shown:
+                parts.append(prompts.DIRECTOR_LENGTHS.format(lengths="; ".join(shown)))
         schema = prompts.DIRECTOR_SCHEMA
+        if extra_ok:
+            parts.append(prompts.DIRECTOR_EXTRA_OK.format(earliest=lyrics.mmss(extra_ok[0])[:-2],
+                                                          latest=lyrics.mmss(extra_ok[1])[:-2]))
+        if entries and (options is None or "talk_break" in options):
+            parts.append(prompts.DIRECTOR_ENTRIES.format(entries=", ".join(entries)))
+            schema = {**schema, "properties": {**schema["properties"],
+                                               "entry": {**schema["properties"]["entry"], "enum": ["none", *entries]}}}
         if bag is not None:  # hybrid: the format clock's round sets the mix
             left = {k: v for k, v in bag.items() if v > 0}
             counts = ", ".join(f"{v} {k.replace('_', ' ')}" for k, v in left.items()) or "none"
@@ -213,9 +307,13 @@ class RJWriter:
     # ── Mid-song drop-in ─────────────────────────────────────────────────────
 
     def plan_drop_in(self, current: dict, upcoming: dict | None, lyrics_excerpt: str,
-                     progress_s: float = 0.0) -> dict:
-        """Ask Claude whether and when to talk over the current song's ending, and what to say.
-        [progress_s]: where the song is now, so a time check fits when the drop-in airs.
+                     progress_s: float = 0.0, length: str = "short", angle: str | None = None,
+                     window: tuple[float, float] | None = None) -> dict:
+        """Ask Claude whether and when to talk over the current song, and what to say.
+        [lyrics_excerpt]: its timed lyrics, covering [window]. [progress_s]: where the song is now, so a time
+        check fits when the drop-in airs. [length]: one of station.DROP_IN_LENGTHS. [angle]: the program
+        director's idea for the line (else a topic from the host's rotation). [window]: (earliest, latest)
+        seconds for the drop-in (default: drop_in_window).
 
         Returns {"moment", "reason", "drop_in", "moment_start_seconds", "moment_end_seconds",
         "start_seconds", "line"}.
@@ -223,17 +321,21 @@ class RJWriter:
         duration = current["duration_ms"] / 1000
         topics = prompts.DROP_IN_TOPICS[self.host.key]
         topic = topics[self.lines_said % len(topics)]
-        earliest, latest = max(duration / 2, duration - 100), duration - 15
+        earliest, latest = window or drop_in_window(duration, progress_s)
         # The moment isn't picked yet: assume the middle of the window it'll be picked from.
-        parts = [prompts.DROP_IN_GUIDE, *self._shared((earliest + latest) / 2 - progress_s)]
+        parts = [prompts.DROP_IN_GUIDE, *self._shared((earliest + latest) / 2 - progress_s, length)]
         parts.append(prompts.DROP_IN_SONG.format(current=_describe(current), duration=duration))
         if upcoming:
             parts.append(prompts.DROP_IN_UPCOMING.format(upcoming=_describe(upcoming)))
         parts.append(prompts.DROP_IN_LYRICS.format(excerpt=lyrics_excerpt))
         parts.append(prompts.DROP_IN_TIMING_RULES.format(earliest=earliest, latest=latest))
-        parts.append(prompts.DROP_IN_TOPIC.format(topic=topic))
-        if topic != prompts.TEASE_TOPIC:
-            parts.append(prompts.DROP_IN_NO_NEXT_SONG)
+        parts.append(length_guide(length))
+        if angle:
+            parts.append(prompts.BRIEF_ANGLE.format(angle=angle))
+        else:
+            parts.append(prompts.DROP_IN_TOPIC.format(topic=topic))
+            if topic != prompts.TEASE_TOPIC:
+                parts.append(prompts.DROP_IN_NO_NEXT_SONG)
         parts += self._recent_lines()
 
         response = self._ask(
@@ -247,6 +349,11 @@ class RJWriter:
                     "moment_end_seconds": 0, "start_seconds": 0, "line": ""}
         plan = json.loads(next(b.text for b in response.content if b.type == "text"))
         plan["line"] = _clean(plan["line"])
+        # Claude once said yes with a moment past the window and the line "x": never voice that.
+        if plan["drop_in"] and len(plan["line"].split()) < 3:
+            plan.update(drop_in=False, reason=f"no usable line ({plan['line']!r})")
+        elif plan["drop_in"] and not earliest - 5 <= plan["start_seconds"] <= latest:
+            plan.update(drop_in=False, reason=f"picked {lyrics.mmss(plan['start_seconds'])}, outside the window")
         if plan["drop_in"] and plan["line"]:
             self.history.append(plan["line"])
         return plan
@@ -254,12 +361,39 @@ class RJWriter:
     # ── Switchover link ──────────────────────────────────────────────────────
 
     def write_link(self, ended: dict | None, upcoming: dict, intro_s: float | None = None,
-                   total_s: float | None = None, on_air_in_s: float = 0.0) -> str:
-        """A switchover link. With intro_s/total_s, it's sized to finish as the next song's vocals start.
-        [on_air_in_s]: how far from now it'll be heard (for the time check)."""
-        parts = [prompts.SWITCHOVER_GUIDE, *self._shared(on_air_in_s)]
-        if intro_s is not None and total_s is not None:
-            parts.append(prompts.SWITCHOVER_HIT_THE_POST.format(intro=intro_s, total=total_s, words=round(total_s * 3)))
+                   length: str = "standard", angle: str | None = None, on_air_in_s: float = 0.0,
+                   entry: str = "over_end", tail_s: float | None = None) -> str:
+        """A switchover link, [length] long (station.LENGTHS). With [intro_s] (the next song's instrumental
+        intro), it's sized to finish as the next song's vocals start (post_total). [angle]: the program
+        director's idea for it. [on_air_in_s]: how far from now it'll be heard (for the time check).
+        [entry]: where he comes in: "over_end" (the last few seconds of this song), "outro" (as the singing
+        ends, over the [tail_s] instrumental outro; use the length from outro_plan) or "cold" (after the song
+        has ended, music paused)."""
+        parts = [prompts.SWITCHOVER_GUIDE, *self._shared(on_air_in_s, length), length_guide(length)]
+        if entry == "cold":
+            parts.append(prompts.SWITCHOVER_COLD)
+        elif entry == "outro" and tail_s is not None:
+            _, total = outro_plan(length, tail_s, intro_s)
+            words = round(total * station.WORDS_PER_SECOND)
+            if intro_s is not None and abs(total - (tail_s + intro_s)) < 1:
+                parts.append(prompts.SWITCHOVER_OUTRO_POST.format(tail=tail_s, intro=intro_s, total=total, words=words))
+            else:
+                if total < tail_s:
+                    then = prompts.OUTRO_THEN_SONG_PLAYS_ON
+                elif intro_s is not None:
+                    then = prompts.OUTRO_THEN_INTRO_PLAYS_ON.format(intro=intro_s)
+                else:
+                    then = prompts.OUTRO_THEN_NEXT_SONG
+                parts.append(prompts.SWITCHOVER_OUTRO.format(tail=tail_s, then=then, total=total, words=words))
+        elif intro_s is not None:
+            total = post_total(length, intro_s)
+            if total is None:
+                parts.append(prompts.SWITCHOVER_INTRO_OUTLASTS.format(intro=intro_s))
+            else:
+                parts.append(prompts.SWITCHOVER_HIT_THE_POST.format(
+                    intro=intro_s, total=total, words=round(total * station.WORDS_PER_SECOND)))
+        if angle:
+            parts.append(prompts.BRIEF_ANGLE.format(angle=angle))
         if ended:
             parts.append(prompts.SWITCHOVER_SONGS.format(ended=_describe(ended), upcoming=_describe(upcoming)))
         else:
