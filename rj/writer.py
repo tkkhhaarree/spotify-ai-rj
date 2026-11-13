@@ -100,6 +100,44 @@ DIRECTOR_RECENT_LINES = 8  # ...and how many the program director sees, to vary 
 OVER_A_AIM_S = 4  # hitting the post: talk over at least this much of the ending song, if the length allows
 
 
+_WORD = re.compile(r"[a-z0-9']+")
+QUOTE_WORDS = 4  # a drop-in line repeating this many words in a row from the lyrics is quoting them
+
+
+def quotes_lyrics(line: str, lyrics_excerpt: str) -> bool:
+    """Does [line] repeat [QUOTE_WORDS] or more words in a row from the lyrics in [lyrics_excerpt]?"""
+    sung = set()
+    for row in lyrics_excerpt.splitlines():
+        m = re.match(r"\[\d+:[\d.]+\] (.*)", row.strip())
+        if not m:
+            continue
+        words = _WORD.findall(m[1].lower())
+        sung.update(tuple(words[i:i + QUOTE_WORDS]) for i in range(len(words) - QUOTE_WORDS + 1))
+    words = _WORD.findall(line.lower())
+    return any(tuple(words[i:i + QUOTE_WORDS]) in sung for i in range(len(words) - QUOTE_WORDS + 1))
+
+
+_COMMON = set("the a an and or of to in on at for with is it it's its that this you your i i'm we so but just be "
+              "are was up out all my me he she they his her them our as by from not no".split())
+
+
+def repeated_phrases(lines: list[str], skip: str = "", n: int = 3, most: int = 6) -> list[str]:
+    """Three-word phrases that turn up in two or more of [lines] (a host's verbal tics), leaving out phrases that
+    are mostly common words or come from [skip] (the station name and taglines, which code asks for)."""
+    skip_words = set(_WORD.findall(skip.lower()))
+    seen: dict[tuple, int] = {}
+    for line in lines:
+        words = _WORD.findall(line.lower())
+        for gram in {tuple(words[i:i + n]) for i in range(len(words) - n + 1)}:
+            seen[gram] = seen.get(gram, 0) + 1
+    out = []
+    for gram, count in seen.items():
+        if count < 2 or sum(w in _COMMON for w in gram) >= 2 or all(w in skip_words or w in _COMMON for w in gram):
+            continue
+        out.append(" ".join(gram))
+    return sorted(out)[:most]
+
+
 def length_guide(length: str) -> str:
     lo, hi = station.LENGTHS[length]
     w = station.WORDS_PER_SECOND
@@ -195,7 +233,13 @@ class RJWriter:
     def _recent_lines(self) -> list[str]:
         if not self.history:
             return []
-        return [prompts.RECENT_LINES.format(lines="\n".join(f"- {line}" for line in self.history[-RECENT_LINES:]))]
+        recent = self.history[-RECENT_LINES:]
+        parts = [prompts.RECENT_LINES.format(lines="\n".join(f"- {line}" for line in recent))]
+        s = self.host.station
+        repeated = repeated_phrases(recent, skip=" ".join([s.name, s.frequency_spoken, *s.taglines, self.host.rj_name]))
+        if repeated:
+            parts.append(prompts.AVOID_PHRASES.format(phrases=", ".join(f'"{p}"' for p in repeated)))
+        return parts
 
     def _ask(self, parts: list[str], output_config: dict, max_tokens: int):
         return self.client.beta.messages.create(
@@ -216,7 +260,8 @@ class RJWriter:
                       borrowed: bool = False, lengths: dict[str, list[str]] | None = None,
                       song_shape: str | None = None, lyrics_from: float = 0.0,
                       entries: list[str] | None = None,
-                      extra_ok: tuple[float, float] | None = None) -> dict:
+                      extra_ok: tuple[float, float] | None = None, angle_types: list[str] | None = None,
+                      instrumental: str | None = None, next_instrumental: str | None = None) -> dict:
         """Ask Claude, as the station's program director, what this handover gets:
         {"choice": "straight" | "station_id" | "talk_break" | "drop_in", "length": "none" | "one_liner" | ...,
         "entry": "none" | "over_end" | "outro" | "cold", "angle": what the host talks about, "reason": ...}.
@@ -242,9 +287,13 @@ class RJWriter:
             parts.append(prompts.DIRECTOR_SHAPE.format(shape=song_shape))
         if lyrics_excerpt:
             parts.append(prompts.DIRECTOR_LYRICS.format(start=lyrics.mmss(lyrics_from)[:-2], excerpt=lyrics_excerpt))
+        elif instrumental:
+            parts.append(prompts.DIRECTOR_INSTRUMENTAL.format(why=instrumental))
         else:
             parts.append(prompts.DIRECTOR_NO_LYRICS)
-        if not intro_known:
+        if next_instrumental and (intro_s is None or intro_s < 1.5):
+            intro = prompts.DIRECTOR_INTRO_INSTRUMENTAL.format(why=next_instrumental)
+        elif not intro_known:
             intro = prompts.DIRECTOR_INTRO_UNKNOWN
         elif intro_s is None or intro_s < 1.5:
             intro = prompts.DIRECTOR_INTRO_NONE
@@ -270,6 +319,11 @@ class RJWriter:
             if shown:
                 parts.append(prompts.DIRECTOR_LENGTHS.format(lengths="; ".join(shown)))
         schema = prompts.DIRECTOR_SCHEMA
+        if angle_types:
+            parts.append(prompts.DIRECTOR_ANGLE_TYPES.format(types=", ".join(angle_types)))
+            for field in ("angle_type", "drop_in_angle_type"):
+                schema = {**schema, "properties": {**schema["properties"],
+                                                   field: {**schema["properties"][field], "enum": ["none", *angle_types]}}}
         if extra_ok:
             parts.append(prompts.DIRECTOR_EXTRA_OK.format(earliest=lyrics.mmss(extra_ok[0])[:-2],
                                                           latest=lyrics.mmss(extra_ok[1])[:-2]))
@@ -308,7 +362,7 @@ class RJWriter:
 
     def plan_drop_in(self, current: dict, upcoming: dict | None, lyrics_excerpt: str,
                      progress_s: float = 0.0, length: str = "short", angle: str | None = None,
-                     window: tuple[float, float] | None = None) -> dict:
+                     window: tuple[float, float] | None = None, instrumental: str | None = None) -> dict:
         """Ask Claude whether and when to talk over the current song, and what to say.
         [lyrics_excerpt]: its timed lyrics, covering [window]. [progress_s]: where the song is now, so a time
         check fits when the drop-in airs. [length]: one of station.DROP_IN_LENGTHS. [angle]: the program
@@ -327,7 +381,10 @@ class RJWriter:
         parts.append(prompts.DROP_IN_SONG.format(current=_describe(current), duration=duration))
         if upcoming:
             parts.append(prompts.DROP_IN_UPCOMING.format(upcoming=_describe(upcoming)))
-        parts.append(prompts.DROP_IN_LYRICS.format(excerpt=lyrics_excerpt))
+        if instrumental:  # no lyrics: any stretch once it has built up ([instrumental] says why we think so)
+            parts.append(prompts.DROP_IN_INSTRUMENTAL.format(why=instrumental))
+        else:
+            parts.append(prompts.DROP_IN_LYRICS.format(excerpt=lyrics_excerpt))
         parts.append(prompts.DROP_IN_TIMING_RULES.format(earliest=earliest, latest=latest))
         parts.append(length_guide(length))
         if angle:
@@ -349,6 +406,17 @@ class RJWriter:
                     "moment_end_seconds": 0, "start_seconds": 0, "line": ""}
         plan = json.loads(next(b.text for b in response.content if b.type == "text"))
         plan["line"] = _clean(plan["line"])
+        if plan["drop_in"] and quotes_lyrics(plan["line"], lyrics_excerpt):
+            # It repeated the song's lyrics ("four scandalous in a row"-style lines): one rewrite.
+            retry = self._ask(parts + [prompts.DROP_IN_NO_QUOTE.format(line=plan["line"])],
+                              output_config={"effort": "medium",
+                                             "format": {"type": "json_schema", "schema": prompts.DROP_IN_SCHEMA}},
+                              max_tokens=4000)
+            if retry.stop_reason != "refusal":
+                plan = json.loads(next(b.text for b in retry.content if b.type == "text"))
+                plan["line"] = _clean(plan["line"])
+            if plan["drop_in"] and quotes_lyrics(plan["line"], lyrics_excerpt):
+                plan.update(drop_in=False, reason="kept quoting the lyrics")
         # Claude once said yes with a moment past the window and the line "x": never voice that.
         if plan["drop_in"] and len(plan["line"].split()) < 3:
             plan.update(drop_in=False, reason=f"no usable line ({plan['line']!r})")
@@ -362,7 +430,7 @@ class RJWriter:
 
     def write_link(self, ended: dict | None, upcoming: dict, intro_s: float | None = None,
                    length: str = "standard", angle: str | None = None, on_air_in_s: float = 0.0,
-                   entry: str = "over_end", tail_s: float | None = None) -> str:
+                   entry: str = "over_end", tail_s: float | None = None, next_instrumental: bool = False) -> str:
         """A switchover link, [length] long (station.LENGTHS). With [intro_s] (the next song's instrumental
         intro), it's sized to finish as the next song's vocals start (post_total). [angle]: the program
         director's idea for it. [on_air_in_s]: how far from now it'll be heard (for the time check).
@@ -385,6 +453,8 @@ class RJWriter:
                 else:
                     then = prompts.OUTRO_THEN_NEXT_SONG
                 parts.append(prompts.SWITCHOVER_OUTRO.format(tail=tail_s, then=then, total=total, words=words))
+        elif next_instrumental:
+            parts.append(prompts.SWITCHOVER_INTO_INSTRUMENTAL)
         elif intro_s is not None:
             total = post_total(length, intro_s)
             if total is None:

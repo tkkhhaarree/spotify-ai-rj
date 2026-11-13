@@ -5,6 +5,10 @@ the RJ is told not to recite lyrics.
 
 LRCLIB can be slow (10-20 s) or briefly unreachable, so lookups wait longer, retry, and are
 cached on disk per Spotify track: a song's lyrics are fetched once, ever.
+
+Each track also gets a kind (`<id>.kind` next to its lyrics): "synced", "plain" (vocals, no timings),
+"instrumental" (LRCLIB marks it so) or "none" (not found). Trance and electronic music is often marked
+instrumental or missing; for a missing one, `instrumental()` guesses from the songs around it.
 """
 
 import json
@@ -30,18 +34,56 @@ def fetch(title: str, artist: str, album: str, duration_s: float, track_id: str 
     """Timed lyric lines for this exact version of the song.
 
     Returns (lines, status): lines is [(seconds, text), ...] or None, and status is
-    FOUND, NOT_FOUND or NETWORK_ERROR. Found and not-found results are cached by track_id.
+    FOUND, NOT_FOUND or NETWORK_ERROR. Found and not-found results are cached by track_id, with the
+    track's kind (see kind()).
     """
     cached = _read_cache(track_id)
-    if cached is not None:
+    # An entry cached as "none" before kinds existed is looked up once more, to learn whether it's instrumental.
+    if cached is not None and (cached or kind(track_id) is not None):
         return (cached or None), (FOUND if cached else NOT_FOUND)
     try:
-        lrc = _lookup(title, artist, album, duration_s)
+        lrc, what = _lookup(title, artist, album, duration_s)
     except requests.RequestException:
+        if cached is not None:
+            return None, NOT_FOUND
         return None, NETWORK_ERROR  # not cached: try again next time
     lines = _parse(lrc) if lrc else []
     _write_cache(track_id, lines)
+    _write_kind(track_id, "synced" if lines else what)
     return (lines or None), (FOUND if lines else NOT_FOUND)
+
+
+def kind(track_id: str | None) -> str | None:
+    """From the cache, no network: "synced", "plain", "instrumental", "none", or None if not looked up yet."""
+    if not track_id:
+        return None
+    try:
+        with open(os.path.join(CACHE_DIR, f"{track_id}.kind"), encoding="utf-8") as f:
+            return f.read().strip() or None
+    except OSError:
+        lines = _read_cache(track_id)
+        return "synced" if lines else None  # lines cached before kinds existed
+
+
+NEIGHBOURS = 3  # songs before and after to look at when guessing a track LRCLIB doesn't know
+
+
+def instrumental(track_id: str | None, before: list[str], after: list[str]) -> str | None:
+    """Why this track counts as instrumental (no vocals to avoid), or None if it doesn't or we can't tell.
+    LRCLIB marks it instrumental; or LRCLIB doesn't know it and at least 3 of the songs around it
+    (NEIGHBOURS before, NEIGHBOURS after) have a known kind, two thirds or more of them instrumental.
+    Cache only: the songs around it need to have been looked up already."""
+    k = kind(track_id)
+    if k == "instrumental":
+        return "marked instrumental"
+    if k in ("synced", "plain"):
+        return None
+    near = [kind(t) for t in list(before)[-NEIGHBOURS:] + list(after)[:NEIGHBOURS]]
+    known = [x for x in near if x in ("synced", "plain", "instrumental")]
+    count = known.count("instrumental")
+    if len(known) >= 3 and count * 3 >= len(known) * 2:
+        return f"probably instrumental: {count} of the {len(known)} known songs around it are"
+    return None
 
 
 def peek(track_id: str | None) -> list[tuple[float, str]] | None:
@@ -49,20 +91,32 @@ def peek(track_id: str | None) -> list[tuple[float, str]] | None:
     return _read_cache(track_id)
 
 
-def _lookup(title: str, artist: str, album: str, duration_s: float) -> str | None:
-    """The synced LRC text, None if LRCLIB has none for this version; raises on network failure."""
+def _kind_of(entry: dict) -> str:
+    if entry.get("instrumental"):
+        return "instrumental"
+    if entry.get("syncedLyrics"):
+        return "synced"
+    return "plain" if entry.get("plainLyrics") else "none"
+
+
+def _lookup(title: str, artist: str, album: str, duration_s: float) -> tuple[str | None, str]:
+    """(the synced LRC text or None, the track's kind: "synced", "plain", "instrumental" or "none") for this
+    version; raises on network failure."""
     r = _get("get", {"track_name": title, "artist_name": artist, "album_name": album, "duration": round(duration_s)})
-    if r.ok and r.json().get("syncedLyrics"):
-        return r.json()["syncedLyrics"]
-    # Exact lookup failed: search, and accept a synced result whose length matches ours.
+    exact = r.json() if r.ok else None
+    if isinstance(exact, dict) and exact.get("syncedLyrics"):
+        return exact["syncedLyrics"], "synced"
+    if isinstance(exact, dict) and _kind_of(exact) in ("instrumental", "plain"):
+        return None, _kind_of(exact)
+    # Exact lookup failed: search, and accept a result whose length matches ours.
     r = _get("search", {"track_name": title, "artist_name": artist})
-    candidates = [
-        c for c in (r.json() if r.ok else [])
-        if c.get("syncedLyrics") and abs((c.get("duration") or 0) - duration_s) <= MAX_DURATION_DIFF
-    ]
-    if not candidates:
-        return None
-    return min(candidates, key=lambda c: abs(c["duration"] - duration_s))["syncedLyrics"]
+    candidates = [c for c in (r.json() if r.ok else [])
+                  if abs((c.get("duration") or 0) - duration_s) <= MAX_DURATION_DIFF]
+    synced = [c for c in candidates if c.get("syncedLyrics") and not c.get("instrumental")]
+    if synced:
+        return min(synced, key=lambda c: abs(c["duration"] - duration_s))["syncedLyrics"], "synced"
+    kinds = {_kind_of(c) for c in candidates}
+    return None, next((k for k in ("instrumental", "plain") if k in kinds), "none")
 
 
 def _get(endpoint: str, params: dict) -> requests.Response:
@@ -91,6 +145,14 @@ def _write_cache(track_id: str | None, lines: list[tuple[float, str]]) -> None:
     os.makedirs(CACHE_DIR, exist_ok=True)
     with open(os.path.join(CACHE_DIR, f"{track_id}.json"), "w", encoding="utf-8") as f:
         json.dump(lines, f)
+
+
+def _write_kind(track_id: str | None, what: str) -> None:
+    if not track_id:
+        return
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    with open(os.path.join(CACHE_DIR, f"{track_id}.kind"), "w", encoding="utf-8") as f:
+        f.write(what)
 
 
 def _parse(lrc: str) -> list[tuple[float, str]]:
@@ -166,6 +228,15 @@ def vocals_end(lines: list[tuple[float, str]] | None, title: str | None = None,
     """When the singing ends: the end of the last sung line."""
     sung = _sung(lines, title, artist)
     return _line_end(lines, sung[-1]) if sung else None
+
+
+def singing_between(lines: list[tuple[float, str]] | None, start: float, end: float, title: str | None = None,
+                    artist: str | None = None) -> bool:
+    """Is anyone singing between [start] and [end] seconds? (So the music under the RJ can dip only lightly
+    when it's instrumental.) No timed lyrics: assume yes (the usual dip)."""
+    if not lines:
+        return True
+    return any(lines[i][0] < end and _line_end(lines, i) > start for i in _sung(lines, title, artist))
 
 
 def shape(lines: list[tuple[float, str]], duration_s: float, title: str | None = None,

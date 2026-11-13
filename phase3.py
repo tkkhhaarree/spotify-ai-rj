@@ -39,6 +39,9 @@ LEAD_SECONDS = 35  # start writing + rendering this long before the song ends
 TALK_OVER = float(os.environ.get("RJ_TALK_OVER_SECONDS", "6"))  # RJ starts this long before song A ends
 OVERLAP = float(os.environ.get("RJ_OVERLAP_SECONDS", "2.5"))  # song B starts this long before the RJ finishes
 DUCK = float(os.environ.get("RJ_DUCK", "0.8"))  # Spotify volume while the RJ talks over music (1.0 = off)
+# ...over a part with no singing (an intro, an outro, an instrumental gap): only a light dip (user: the usual dip
+# there was too much).
+INSTRUMENTAL_DUCK = 0.9
 SWELL_FROM = float(os.environ.get("RJ_SWELL_FROM", "0.3"))  # song B starts at this fraction of normal volume...
 SWELL_SECONDS = float(os.environ.get("RJ_SWELL_SECONDS", "3.5"))  # ...and rises to full over this long
 PAUSE_GUARD = 0.6  # pause this long before our estimate of song A's end, so Spotify doesn't advance first
@@ -102,7 +105,7 @@ def skip_pressed() -> bool:
 
 
 def on_air(sp, voice: RJVoice, prepared: dict, playback: dict, already_changed: bool = False,
-           overlap: float | None = None, pause_song_a: bool = True) -> None:
+           overlap: float | None = None, pause_song_a: bool = True, duck: float | None = None) -> None:
     """Talk over the end of the current song and bring in the next one under the last few words.
 
     already_changed: Spotify has already moved to the next song (Crossfade/Automix), so
@@ -119,8 +122,9 @@ def on_air(sp, voice: RJVoice, prepared: dict, playback: dict, already_changed: 
 
         print(f"\n🎙️  RJ: {prepared['line']}\n")
         voice_end = time.monotonic() + voice.start(prepared["audio"], prepared["sr"])
-        if not already_changed and DUCK < 1.0:
-            volume.fade(DUCK, seconds=0.8, steps=4)  # music dips as the RJ comes in
+        duck = DUCK if duck is None else duck  # [duck]: a lighter dip over a part with no singing
+        if not already_changed and duck < 1.0:
+            volume.fade(duck, seconds=0.8, steps=4)  # music dips as the RJ comes in
 
         # While the RJ talks: pause song A at its end if the RJ is still going; watch for an early switch.
         next_poll = time.monotonic() + 1

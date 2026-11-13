@@ -92,6 +92,10 @@ SHARED_RULES = """How you talk:
 - Vary how you open; don't fall into the same pattern every time.
 - Only state facts you're confident about. If you're unsure about a song or artist, talk about the vibe
   or the moment instead.
+- The timed lyrics you're sometimes shown are only there for timing. Never talk about what's in the song
+  itself: don't count or describe its lyrics, hooks or chants ("four of those in a row"), don't narrate what's
+  coming ("here comes the part with..."), and don't quote its lyrics back. Talk to the listener instead: life,
+  the night, the artist, the era, a fact, a little story. A play on the song's title is fine now and then.
 - When you mention the frequency, say it in words: "{frequency_spoken}".
 - What you write goes straight to a text-to-speech voice, so write plain spoken English: no emojis,
   hashtags, stage directions, markdown, or quotation marks around the whole thing."""
@@ -141,6 +145,9 @@ SWITCHOVER_INTRO_OUTLASTS = (
     "runs about {intro:.0f} seconds before the singing starts. Keep to your length; the intro plays on after you."
 )
 
+# ...when the next track is instrumental: he talks over the end of this song and into its start, over the beat.
+SWITCHOVER_INTO_INSTRUMENTAL = ("Timing: you'll talk over the very end of this song and into the start of the next one, "
+                                "an instrumental track, over the beat. Keep to your length; the music plays on after you.")
 # ...when he comes in as the singing ends, over the song's instrumental outro (entry "outro").
 SWITCHOVER_OUTRO_POST = (
     "Timing: you come in as this song's singing ends and talk over its instrumental outro (about {tail:.0f} "
@@ -184,7 +191,8 @@ before it ends.
 
 Length: as given below, and never longer than the moment (if it won't fit, go shorter). Longer talk
 belongs in the break between songs.
-Don't recite the lyrics; a few words of the hook in passing is fine."""
+The lyrics only tell you where to come in; what you say isn't about them (no counting, describing or quoting
+the hook)."""
 
 # Each host's drop-in topics, rotated. TEASE_TOPIC is the only one that may introduce the next song.
 TEASE_TOPIC = "a quick tease of the next song"
@@ -218,6 +226,10 @@ DROP_IN_TOPICS = {
 DROP_IN_SONG = "Playing now: {current}, {duration:.0f} seconds long."
 DROP_IN_UPCOMING = "Coming up after it: {upcoming}."
 DROP_IN_LYRICS = "Timed lyrics from where you could come in to the end of the song (minutes:seconds):\n{excerpt}"
+# ...for an instrumental track (no lyrics to read): any stretch works once it has built up.
+DROP_IN_INSTRUMENTAL = ("This track is instrumental ({why}), so there are no lyrics to read and no vocals to avoid. Pick a "
+                        "stretch of about 15 to 25 seconds well into the track, once it has built up (not the very "
+                        "start), and talk over the middle of it.")
 DROP_IN_TIMING_RULES = (
     "Rules: start talking no earlier than {earliest:.0f}s, and finish by {latest:.0f}s at the latest. "
     "Give moment_start_seconds and moment_end_seconds for when the moment you picked begins and ends, and "
@@ -226,6 +238,9 @@ DROP_IN_TIMING_RULES = (
 )
 DROP_IN_TOPIC = "If you drop in, suggested topic: {topic}. It doesn't need to mention the song at all."
 DROP_IN_NO_NEXT_SONG = "Don't introduce the next song this time; that's for the break between songs."
+# A second try when the line quoted the song's lyrics.
+DROP_IN_NO_QUOTE = ("Your line \"{line}\" repeats the song's lyrics. Write a new one that doesn't quote, count or "
+                    "describe the lyrics; talk to the listener about something else.")
 
 DROP_IN_SCHEMA = {
     "type": "object",
@@ -268,6 +283,8 @@ SWEAR_OK = ("You may use one swear word this time if it lands naturally for a la
 SWEAR_NONE = "No swearing this time."
 
 RECENT_LINES = "The last few things you said on air (don't repeat their jokes or phrasing):\n{lines}"
+# Phrases found more than once in those lines (in code): a host's verbal tics ("takes its sweet time" x3).
+AVOID_PHRASES = "Phrases you've leaned on lately; don't use them (or close variants) this time: {phrases}."
 
 # If Claude declines a switchover request, the RJ still introduces the next song.
 SWITCHOVER_FALLBACK = "Up next, {upcoming}. Enjoy."
@@ -321,12 +338,21 @@ feels thin, so about one talk break in three should be standard or long (a story
 proper introduction). Don't pick the same length three times in a row.
 
 What it's about (the angle, for talk breaks and drop-ins; empty otherwise): one short direction for the host,
-specific to these songs and this moment. For example: a fact about the song or artist worth hearing, a joke
-about the title or the era, a callback to something the host said earlier tonight, a tease of the next song,
-the mood or the time of night, the listener, a little story. Read the host's recent lines: vary the kind of
-angle, don't ask for the same kind of joke twice, and now and then set up or pay off a running bit. Give the
-idea, not the words: the host writes the line. Only suggest facts you're sure of. A drop-in's angle shouldn't
-introduce the next song (a quick tease at most); that's for the break between songs.
+specific to these songs and this moment, with its type ("angle_type"):
+- "fact": something about the song or artist worth hearing (only facts you're sure of).
+- "story": a little story: the artist, the making of the song, or the host's own life.
+- "listener": talking to the listener: what they might be up to, whoever's still up.
+- "life": an observation about life, love, the modern world.
+- "era": the time the song comes from, how people lived and listened then.
+- "tease": the next song (talk breaks; a drop-in may only hint at it).
+- "callback": something the host said earlier tonight, paid off.
+- "title_play": a play on the song's title.
+Types that can't be used this time are left out of the choices. An angle is never about the lyrics or the
+song's structure: "over the chant, a quip about the chant", counting a hook or narrating what's coming isn't an
+angle. Where a drop-in comes in is picked separately; its angle is what the host talks about over it. Read the
+host's recent lines: don't ask for the same kind of joke twice, and now and then set up or pay off a running
+bit. Give the idea, not the words: the host writes the line. A drop-in's angle shouldn't introduce the next song
+(a quick tease at most); that's for the break between songs.
 
 Make it feel like real radio: the host talks on roughly half the handovers, not every one. Over about ten
 handovers a typical mix is 2 straight, 2 station IDs, 3 talk breaks and 3 drop-ins, but follow the songs,
@@ -337,20 +363,26 @@ DIRECTOR_SHAPE = "Its shape, from the timed lyrics: {shape}."
 DIRECTOR_LYRICS = "Its timed lyrics from {start}, where a drop-in could start (minutes:seconds):\n{excerpt}"
 DIRECTOR_ENTRIES = "Ways into a talk break possible for this song: {entries}."
 DIRECTOR_NO_LYRICS = "No timed lyrics for this song, so a drop-in isn't possible."
+DIRECTOR_INSTRUMENTAL = ("This song is instrumental ({why}): no vocals, so a drop-in can go anywhere in it once it has "
+                         "built up.")
 DIRECTOR_NEXT = "Next song: {upcoming}. {intro}"
 DIRECTOR_INTRO = "Its vocals start about {intro:.0f} seconds in."
 DIRECTOR_INTRO_NONE = "Its vocals start straight away."
 DIRECTOR_INTRO_UNKNOWN = "We don't know when its vocals start."
+DIRECTOR_INTRO_INSTRUMENTAL = "It's instrumental ({why}): a talk break can run over the beat into its start."
 DIRECTOR_AHEAD = ("Coming up after this handover (for planning only: you're deciding just this one now; use it to "
                   "save a talk break, drop-in or ID for a song that suits it better):\n{ahead}")
 DIRECTOR_OPTIONS = "Possible for this handover (the others can't be delivered in time or don't fit): {options}."
 DIRECTOR_BORROWED = ("Nothing left in this round fits this handover, so this one is borrowed from the next round.")
-DIRECTOR_HISTORY = "The last few handovers, oldest first:\n{history}"
+DIRECTOR_HISTORY = ("The last few songs and what each one got, oldest first (a drop-in was over that song itself; a "
+                    "talk break or station ID was at its end, into the song after it). The song you're deciding for "
+                    "isn't in this list yet:\n{history}")
 DIRECTOR_HISTORY_NONE = "This is the first handover of the show."
 DIRECTOR_NOW = ("It's {now:%A} {part_of_day} where the listener is (background only: don't put the day or the time "
                 "of day in your angles; the host is told separately when to mention them).")
 DIRECTOR_RECENT_LINES = "What the host has said on air recently, oldest first:\n{lines}"
 DIRECTOR_LENGTHS = "Lengths possible this time: {lengths}."
+DIRECTOR_ANGLE_TYPES = "Angle types possible this time: {types}."
 DIRECTOR_NO_LONG = " (no long break: there was one recently)"
 DIRECTOR_EXTRA_OK = ("Two moments are possible for this song: if you pick a talk break or a station ID, you may also "
                      "give it a drop-in earlier in the song, between {earliest} and {latest} (clear of the song's "
@@ -372,14 +404,21 @@ DIRECTOR_SCHEMA = {
                   "description": "Where the host comes in for a talk break; \"none\" for anything else."},
         "angle": {"type": "string",
                   "description": "One short direction for the host: what this break is about. Empty for straight or a station ID."},
+        "angle_type": {"type": "string", "enum": ["none", "fact", "story", "listener", "life", "era", "tease",
+                                                  "callback", "title_play"],
+                       "description": "The kind of angle; \"none\" for straight or a station ID."},
         "also_drop_in": {"type": "boolean",
                          "description": "A drop-in in this song as well as its talk break or station ID (only when possible)."},
         "drop_in_length": {"type": "string", "enum": ["none", "one_liner", "short"],
                            "description": "The extra drop-in's length; \"none\" without one."},
         "drop_in_angle": {"type": "string", "description": "The extra drop-in's angle; empty without one."},
+        "drop_in_angle_type": {"type": "string", "enum": ["none", "fact", "story", "listener", "life", "era", "tease",
+                                                          "callback", "title_play"],
+                               "description": "The extra drop-in angle's kind; \"none\" without one."},
         "reason": {"type": "string", "description": "One short sentence: why this fits these two songs."},
     },
-    "required": ["choice", "length", "entry", "angle", "also_drop_in", "drop_in_length", "drop_in_angle", "reason"],
+    "required": ["choice", "length", "entry", "angle", "angle_type", "also_drop_in", "drop_in_length", "drop_in_angle",
+                 "drop_in_angle_type", "reason"],
     "additionalProperties": False,
 }
 
@@ -395,14 +434,18 @@ Rules:
 - You can mention where a story came from now and then ("Billboard's reporting that..."), but you don't have
   to; it's a fun show, not a news bulletin. If you do name a source, use the right one for that item.
 - Pick 1 to 3 items that this station's listeners would care about, and skip anything local or off-topic.
-  At most one story may be about the next song's artist (those items are marked "about ..."); the rest should
-  be general news from the station's world of music and celebrities.
+  At most one story may be about the next song's artist (those items are marked "about ..."). Mix it up: often
+  one story should be world news (marked "world news") that people anywhere would care about: a major world
+  event, a big moment in science, space or technology, a global sporting or cultural milestone. Skip local or
+  routine politics, crime and minor stories. The rest comes from the station's world of music and celebrities.
+- World news in a serious register (war, disasters, deaths, people hurt): calm and respectful, no jokes or
+  puns, one or two plain sentences, then move on. Light, cheeky delivery is for light news only.
 - Lawsuits, arrests and legal trouble are fine to report: say what's alleged as alleged, never as proven. You
   can be wry about a celebrity's situation, but never mock victims. Deaths and serious illness: respectful,
   no jokes.
 - Weather, if given: one quick line at most, in your style (not every time).
 - Length: as long as the news deserves, from about 10 seconds (one quick item, 30-40 words) up to about
-  60 seconds (a fuller roundup, at most 200 words). Never longer.
+  60 seconds (a fuller roundup, at most 170 words in all parts together). Never longer.
 - Retell it in your own words; don't read headlines out.
 
 It airs in parts, between the bulletin's own intro and outro jingles: an opening (a line or two: hello, and

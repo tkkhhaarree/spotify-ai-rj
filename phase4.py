@@ -85,11 +85,9 @@ _prefetcher = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 
 def prefetch_next(sp) -> None:
     """Fetch (and cache) the next song's timed lyrics in the background, ahead of time."""
-    def work():
-        upcoming = next_in_queue(sp)
-        if upcoming:
-            lyrics.fetch(upcoming["name"], upcoming["artists"][0]["name"], upcoming["album"]["name"],
-                         upcoming["duration_ms"] / 1000, upcoming["id"])
+    def work():  # the next song, and two more (guessing whether an unknown track is instrumental looks at them)
+        for t in [t for t in sp.queue().get("queue", []) if t and t.get("type") == "track"][:3]:
+            lyrics.fetch(t["name"], t["artists"][0]["name"], t["album"]["name"], t["duration_ms"] / 1000, t["id"])
     _prefetcher.submit(work)
 
 
@@ -109,26 +107,36 @@ def prepare_news(sp, writer: RJWriter, voice: RJVoice, host, track: dict, with_w
 
 def plan_drop_in(sp, writer: RJWriter, voice: RJVoice, track: dict, progress: float = 0.0,
                  length: str = "short", angle: str | None = None, after: dict | None = None,
-                 before_break: bool = False) -> dict:
+                 before_break: bool = False, played: list[str] = (), after_ids: list[str] | None = None) -> dict:
     """Timed lyrics → Claude's pick → voiced line, [length] long, about [angle] (the director's idea).
     [progress]: where the song is now; negative = it starts that many seconds from now (prepared ahead).
     [after]: the song after it (default: next in Spotify's queue). [before_break]: the song also has a talk
     break or station ID at its end, so the drop-in finishes well before it."""
     duration = track["duration_ms"] / 1000
     lines, status = lyrics.fetch(track["name"], track["artists"][0]["name"], track["album"]["name"], duration, track["id"])
-    if not lines:
+    queue = None
+    if after_ids is None or after is None:
+        queue = [t for t in sp.queue().get("queue", []) if t and t.get("type") == "track"]
+    after = after or (queue[0] if queue else None)
+    after_ids = after_ids if after_ids is not None else [t["id"] for t in queue or []]
+    instr = None if lines else lyrics.instrumental(track["id"], list(played), after_ids)  # no vocals: anywhere works
+    if not lines and not instr:
         return {"drop_in": False, "reason": status}
     t0 = time.monotonic()
     window = drop_in_window(duration, progress, DIRECTOR_MIN_DROP_IN_S, before_break)
-    excerpt = lyrics.excerpt_from(lines, duration, max(window[0] - 20, 0))
-    plan = writer.plan_drop_in(track, after or next_in_queue(sp), excerpt, progress_s=progress, length=length,
-                              angle=angle, window=window)
+    excerpt = lyrics.excerpt_from(lines, duration, max(window[0] - 20, 0)) if lines else ""
+    plan = writer.plan_drop_in(track, after, excerpt, progress_s=progress, length=length,
+                              angle=angle, window=window, instrumental=instr)
     plan["plan_s"] = time.monotonic() - t0
     if plan["drop_in"]:
         audio, sr = voice.synth(plan["line"])
         plan.update(audio=audio, sr=sr, speech=len(audio) / sr)
         plan["claude_start"] = plan["start_seconds"]
         plan["start_seconds"], plan["timing_note"] = fit_drop_in(plan, plan["speech"])
+        # Nobody singing under him (an instrumental stretch): the music dips only lightly.
+        plan["instrumental"] = bool(instr) or not lyrics.singing_between(lines, plan["start_seconds"],
+                                                          plan["start_seconds"] + plan["speech"],
+                                                          track["name"], track["artists"][0]["name"])
         if plan["start_seconds"] + plan["speech"] > duration - END_MARGIN_S:
             plan["drop_in"] = False
             plan["reason"] = f"line ({plan['speech']:.1f}s) would run too close to the end of the song"
@@ -137,21 +145,30 @@ def plan_drop_in(sp, writer: RJWriter, voice: RJVoice, track: dict, progress: fl
 
 def prepare_talk_break(sp, writer: RJWriter, voice: RJVoice, track: dict, song_end: float = 0.0,
                        length: str = "standard", angle: str | None = None, entry: str = "over_end",
-                       upcoming: dict | None = None) -> dict | None:
+                       upcoming: dict | None = None, played: list[str] = (),
+                       after_ids: list[str] | None = None) -> dict | None:
     """A switchover link, [length] long, timed to hit the post when we know where the next song's vocals start.
     [song_end]: time.monotonic() when the current song ends (so the time check fits when it airs).
     [angle]: the program director's idea for it. [entry]: where he comes in: "over_end" (the last few seconds
     of this song), "outro" (as the singing ends, over the instrumental outro) or "cold" (after the song ends,
     music paused). [upcoming]: the song it hands over to (default: next in Spotify's queue)."""
-    upcoming = upcoming or next_in_queue(sp)
+    if upcoming is None or after_ids is None:
+        queue = [t for t in sp.queue().get("queue", []) if t and t.get("type") == "track"]
+        upcoming = upcoming or (queue[0] if queue else None)
+        after_ids = [t["id"] for t in queue[1:]] if after_ids is None else after_ids
     if not upcoming:
         return None
+    # Instrumental tracks (LRCLIB says so, or a guess from the songs around): talk over the beat, light dip.
+    a_instr = lyrics.instrumental(track["id"], list(played), [upcoming["id"], *after_ids])
+    b_instr = lyrics.instrumental(upcoming["id"], [*played, track["id"]], after_ids)
     up_lines, _ = lyrics.fetch(upcoming["name"], upcoming["artists"][0]["name"], upcoming["album"]["name"],
                                upcoming["duration_ms"] / 1000, upcoming["id"])
     intro = lyrics.first_vocal(up_lines, upcoming["name"], upcoming["artists"][0]["name"])
     intro_note = None
     if intro is not None and intro >= 1.5:
         intro = min(intro, MAX_INTRO_S)
+    elif intro is None and b_instr:
+        intro = MAX_INTRO_S  # no vocals to land on: talk over the beat into its start
     else:
         intro_note = "vocals start straight away" if intro is not None else "next song's vocal start unknown"
         intro = None
@@ -175,7 +192,7 @@ def prepare_talk_break(sp, writer: RJWriter, voice: RJVoice, track: dict, song_e
         total = post_total(length, intro)
         over_a = max(total - intro, MIN_OVER_A_S) if total is not None else MIN_OVER_A_S
         line = writer.write_link(track, upcoming, intro_s=intro, length=length, angle=angle,
-                                 on_air_in_s=to_end - over_a)
+                                 on_air_in_s=to_end - over_a, next_instrumental=bool(b_instr) and intro == MAX_INTRO_S)
     else:
         line = writer.write_link(track, upcoming, length=length, angle=angle,
                                  on_air_in_s=to_end - phase3.TALK_OVER)
@@ -183,7 +200,7 @@ def prepare_talk_break(sp, writer: RJWriter, voice: RJVoice, track: dict, song_e
     speech = len(audio) / sr
     prepared = {"next_id": upcoming["id"], "next_name": upcoming["name"], "line": line, "audio": audio, "sr": sr,
                 "speech": speech, "length": length, "entry": entry, "intro": intro, "prep_s": time.monotonic() - t0,
-                "intro_note": intro_note}
+                "intro_note": intro_note, "a_instr": a_instr, "b_instr": b_instr}
     if entry == "cold":
         # Song A plays out; he starts as it ends (song A is paused under him), song B comes in under his last words.
         prepared["start_before_end"] = COLD_START_S
@@ -202,6 +219,16 @@ def prepare_talk_break(sp, writer: RJWriter, voice: RJVoice, track: dict, song_e
     else:
         prepared["start_before_end"] = phase3.TALK_OVER
         prepared["overlap"], prepared["pause_song_a"] = None, True  # phase-3 behaviour
+    # A light dip when nobody's singing under him: song A's last stretch has no vocals, and he finishes by the
+    # next song's vocals (it starts by itself under him). Normal and cold links keep the usual behaviour.
+    if not prepared["pause_song_a"]:
+        duration = track["duration_ms"] / 1000
+        lines, _ = lyrics.fetch(track["name"], track["artists"][0]["name"], track["album"]["name"], duration, track["id"])
+        over_a = bool(a_instr) or not lyrics.singing_between(lines, duration - prepared["start_before_end"], duration,
+                                                             track["name"], track["artists"][0]["name"])
+        into_b = speech - prepared["start_before_end"]
+        if over_a and (into_b <= 0 or (intro is not None and into_b <= intro + 1)):
+            prepared["duck"] = phase3.INSTRUMENTAL_DUCK
     return prepared
 
 
@@ -250,10 +277,10 @@ def prepare_ident(sp, idents: list[dict], jingles: list[dict], count: int) -> di
 # ── Running the moments ──────────────────────────────────────────────────────
 
 def drop_in(sp, voice: RJVoice, plan: dict, playback: dict) -> None:
-    """Dip the music, say the line over the song, bring the music back up."""
+    """Dip the music, say the line over the song, bring the music back up (only lightly if nobody's singing)."""
     volume = phase3.Volume(sp, playback["device"].get("volume_percent"))
     try:
-        volume.fade(DROPIN_DUCK, seconds=DIP_SECONDS, steps=3)
+        volume.fade(phase3.INSTRUMENTAL_DUCK if plan.get("instrumental") else DROPIN_DUCK, seconds=DIP_SECONDS, steps=3)
         print(f"\n🎙️  RJ (over the song): {plan['line']}\n")
         length = voice.start(plan["audio"], plan["sr"])
         time.sleep(length)
@@ -385,6 +412,7 @@ def main() -> None:
     # (writing + voicing take the time). {"track", "after", "decide": future, "prep": future | None}.
     ahead = None
     ahead_tried = False  # tried (or decided not to) for the song after this one
+    played: list[str] = []  # ids of the last few songs before this one (to guess whether an unknown track is instrumental)
     from_ahead = False  # this song's talk break was prepared during the song before...
     ahead_checked = False  # ...and we've checked the song after it is still the one it was written for
     # A second moment: a drop-in earlier in a song that also gets a talk break or station ID at its end.
@@ -405,6 +433,8 @@ def main() -> None:
                 remaining = duration - progress
 
                 if track["id"] != current_id:
+                    if current_id:
+                        played = (played + [current_id])[-lyrics.NEIGHBOURS:]  # for guessing instrumental tracks
                     current_id = track["id"]
                     songs_since_news += 1
                     news_due = news_on and songs_since_news >= NEWS_EVERY and remaining >= NEWS_MIN_LEFT_S
@@ -463,7 +493,8 @@ def main() -> None:
                     extra_future = None
                     if extra:
                         extra_future = prepared_extra or worker.submit(plan_drop_in, sp, writer, voice, track, progress,
-                                                                       extra["length"], extra["angle"], None, True)
+                                                                       extra["length"], extra["angle"], None, True,
+                                                                       list(played))
                     from_ahead = prepared is not None and kind == "talk_break"
                     if from_ahead:
                         switch_future = prepared
@@ -477,7 +508,7 @@ def main() -> None:
                     prefetch_next(sp)
                     if kind == "drop_in":
                         plan_future = prepared or worker.submit(plan_drop_in, sp, writer, voice, track, progress,
-                                                                length, angle)
+                                                                length, angle, played=list(played))
                     continue
 
                 # ── One ahead: decide and prepare the next song's moment once this one's is ready ──
@@ -491,6 +522,7 @@ def main() -> None:
                     upcoming = queue[0] if queue else None
                     if upcoming and not (news_on and songs_since_news + 1 >= NEWS_EVERY):  # news is prepared on its own
                         ahead = {"track": upcoming, "after": queue[1] if len(queue) > 1 else None, "prep": None,
+                                 "after_ids": [t["id"] for t in queue[1:]], "played": [*played, track["id"]],
                                  # Its start is `remaining` away: a negative position, so timing and time checks fit.
                                  "decide": worker.submit(fresh_brief, upcoming, queue[1:], -remaining)}
                 if ahead and not ahead.get("decided") and ahead["decide"].done():
@@ -501,6 +533,7 @@ def main() -> None:
                         ahead = None
                     else:
                         up, after = ahead["track"], ahead["after"]
+                        up_played, up_after = ahead["played"], ahead["after_ids"]
                         busy = brief["kind"] in ("drop_in", "talk_break") or bool(brief.get("extra"))
                         log(f"   next song ({up['name']}): {describe_brief(brief)}"
                             + (", preparing it now" if busy else " (nothing to prepare)"))
@@ -508,16 +541,18 @@ def main() -> None:
                         ahead["decided"] = True  # ...but don't look at it again
                         if brief["kind"] == "drop_in":
                             ahead["prep"] = worker.submit(plan_drop_in, sp, writer, voice, up, -remaining,
-                                                          brief["length"], brief["angle"], after)
+                                                          brief["length"], brief["angle"], after, False,
+                                                          up_played, up_after)
                         elif brief["kind"] == "talk_break" and after:
                             up_end = time.monotonic() + remaining + up["duration_ms"] / 1000
                             ahead["prep"] = worker.submit(prepare_talk_break, sp, writer, voice, up, up_end,
                                                           brief["length"] or "standard", brief["angle"],
-                                                          brief["entry"] or "over_end", after)
+                                                          brief["entry"] or "over_end", after, up_played,
+                                                          up_after[1:])
                         if brief.get("extra"):
                             ahead["prep_extra"] = worker.submit(plan_drop_in, sp, writer, voice, up, -remaining,
                                                                 brief["extra"]["length"], brief["extra"]["angle"],
-                                                                after, True)
+                                                                after, True, up_played, up_after)
 
                 # ── Extra drop-in: a second moment in this song, before its talk break / station ID ──
                 if not extra_done:
@@ -530,7 +565,8 @@ def main() -> None:
                             extra_plan = {"drop_in": False, "reason": "that moment has already passed"}
                         if extra_plan["drop_in"]:
                             log(f"   extra drop-in: RJ in at {lyrics.mmss(extra_plan['start_seconds'])} for "
-                                f"{extra_plan['speech']:.1f}s · {extra_plan['moment']}")
+                                f"{extra_plan['speech']:.1f}s" + (" (no singing: light dip)" if extra_plan.get("instrumental") else "")
+                                + f" · {extra_plan['moment']}")
                         else:
                             log(f"   no extra drop-in ({extra_plan['reason']})")
                             extra_done = True
@@ -560,7 +596,8 @@ def main() -> None:
                         if plan["drop_in"] and progress > plan["start_seconds"] - 1:
                             plan = {"drop_in": False, "reason": "that moment has already passed"}
                         if plan["drop_in"]:
-                            log(f"   plan: moment {lyrics.mmss(plan['moment_start_seconds'])}–{lyrics.mmss(plan['moment_end_seconds'])}, "
+                            log(f"   plan: moment {lyrics.mmss(plan['moment_start_seconds'])}–{lyrics.mmss(plan['moment_end_seconds'])}"
+                                + (" (no singing: light dip)" if plan.get("instrumental") else "") + ", "
                                 f"RJ in at {lyrics.mmss(plan['start_seconds'])} for {plan['speech']:.1f}s "
                                 f"(planned in {plan.get('plan_s', 0):.1f}s) · {plan['moment']}")
                             if plan.get("timing_note"):
@@ -626,7 +663,7 @@ def main() -> None:
                         elif kind == "talk_break":
                             switch_future = worker.submit(prepare_talk_break, sp, writer, voice, track,
                                                           time.monotonic() + remaining, length or "standard", angle,
-                                                          entry)
+                                                          entry, played=list(played))
                         else:
                             switch_future = worker.submit(prepare_ident, sp, idents, jingles, idents_played)
                             idents_played += 1
@@ -641,6 +678,10 @@ def main() -> None:
                                 f"(prepared in {switch['prep_s']:.0f}s): {switch['line']}")
                         if switch.get("line") and kind == "talk_break":
                             post = talk_break_landing(switch)
+                            if switch.get("b_instr") and switch.get("intro") == MAX_INTRO_S:
+                                post += f" (next track {switch['b_instr']}: over the beat)"
+                            if switch.get("duck"):
+                                post += " (no singing under him: light dip)"
                             log(f"   talk break ready ({switch['length'].replace('_', '-')}): {switch['speech']:.1f}s, starts {switch['start_before_end']:.1f}s "
                                 f"before the end · {post} (prepared in {switch['prep_s']:.1f}s"
                                 + (", during the song before)" if from_ahead else ")"))
@@ -649,8 +690,8 @@ def main() -> None:
                     if switch and switch.get("line") and remaining <= switch["start_before_end"]:
                         # Same transition engine for both: music dips under the voice, the song hands
                         # over, music comes back up when he stops.
-                        phase3.on_air(sp, voice, switch, playback,
-                                      overlap=switch["overlap"], pause_song_a=switch["pause_song_a"])
+                        phase3.on_air(sp, voice, switch, playback, overlap=switch["overlap"],
+                                      pause_song_a=switch["pause_song_a"], duck=switch.get("duck"))
                         done = True
                         # --jump: let the next song's vocals come in before skipping ahead in it.
                         hold_next = (switch.get("intro") or 3) + 5

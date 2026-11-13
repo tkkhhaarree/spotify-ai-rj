@@ -142,9 +142,11 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
                 Text("Program director", style = MaterialTheme.typography.bodyLarge)
             }
             Text(
-                "Claude picks what each song ending gets from the songs themselves: talk breaks for long intros, " +
-                    "drop-ins over chants, station IDs at big mood changes, straight when songs flow. The mix above " +
-                    "still holds. Takes effect the next time the RJ starts.",
+                "Claude picks what each song gets from the songs themselves: talk breaks for long intros, drop-ins " +
+                    "over chants (anywhere in the song), station IDs at big mood changes, straight when songs flow. " +
+                    "It also decides how long the RJ talks (a one-liner up to 25 s), what about, where a talk break " +
+                    "comes in (over the end, over the outro, or after the song ends) and now and then a second moment " +
+                    "in the same song. Off: the mix above with random lengths. Takes effect the next time the RJ starts.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -177,8 +179,9 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
             SliderSetting(
                 label = "Prepare talk breaks", unit = "s before the song ends", initial = settings.talkBreakLeadSeconds,
                 range = 60f..180f, step = 5f, decimals = 0,
-                help = "Writing + voicing takes ~40–80 s on this phone (talk breaks timed to the next song's " +
-                    "vocals can run 30 s+). Keep this comfortably higher.",
+                help = "Usually a talk break is ready before its song starts (each song's lines are prepared during " +
+                    "the song before). This is the fallback: the first song, after a skip or a news bulletin, or when " +
+                    "the queue changed. Writing + voicing takes ~40–80 s on this phone; keep this comfortably higher.",
             ) { settings.talkBreakLeadSeconds = it }
             SliderSetting(
                 label = "Next song back to full volume", unit = "s after the RJ finishes", initial = settings.holdDipSeconds,
@@ -188,7 +191,8 @@ fun SettingsScreen(settings: RJSettings, voice: RJVoice) {
         }
         Text(
             "When the next song has an intro, the RJ times himself to finish as its vocals start. When it starts " +
-                "singing straight away (or we can't tell), he does a normal link:",
+                "singing straight away (or we can't tell), he does a normal link (the second setting also applies " +
+                "when he talks after a song has ended):",
             style = MaterialTheme.typography.bodySmall,
         )
         key(generation) {

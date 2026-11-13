@@ -30,19 +30,26 @@ GTA radio hosts.
   3 drop-ins, in shuffled order.
 - **Talk breaks that "hit the post":** the RJ talks over the end of a song and the next song's intro, timed from
   timed lyrics (LRCLIB) so the last word lands as the vocals start.
-- **Drop-ins:** a short line over a chorus or chant. Claude picks the moment from the timed lyrics (anywhere in
-  the song on the PC, near the end on the phone), and the music dips under the voice.
+- **Drop-ins:** a short line over a chorus, chant or groove, anywhere in the song once it's going. Claude picks
+  the moment from the timed lyrics (or anywhere well into an instrumental track), and the music dips under the
+  voice: only lightly when nobody is singing under him.
+- **Talking to the listener, not about the lyrics:** the lyrics are only used for timing; the RJ never counts,
+  narrates or quotes them.
 - **Station IDs:** spoken idents, plus synthesized jingles (`jingle.py`) on every other ID.
-- **News bulletins (1 in 10 songs):** real music and celebrity news from RSS feeds, plus one web-searched story
-  about the next song's artist, plus the weather. Written in the host's own words and wrapped in news jingles.
+- **News bulletins (1 in 10 songs):** real music and celebrity news from RSS feeds, often one globally relevant
+  world story (BBC, The Guardian), one web-searched story about the next song's artist, and the weather. Written
+  in the host's own words (serious news without jokes) and wrapped in news jingles.
+- **Instrumental music (trance, electronic):** tracks LRCLIB marks instrumental, or that the 3 songs before and
+  after suggest are, get talk breaks over the beat and drop-ins with a light dip; tracks it can't tell about get
+  regular talk breaks.
 - **Program director (optional):** Claude chooses which song gets which moment, looking at the lyrics, the
-  intros and the next 4 songs, while the format clock still sets the mix. On the PC it writes a brief for each
-  break: how long (a one-liner up to 25s), what it's about (an "angle": a fact, a joke, a callback, a tease),
-  where a talk break comes in (over the end, over the outro, or a cold link after the song), and now and then a
-  second moment in the same song. Code keeps the guardrails (no impossible timings, one long break in 8, a longer
-  break after 3 quick ones).
-- **One song ahead (PC):** the next song's lines are written and voiced while this one plays, so they're ready
-  when it starts.
+  intros and the next 4 songs, while the format clock still sets the mix. It writes a brief for each break: how
+  long (a one-liner up to 25s), what it's about (an "angle" with a type: a fact, a story, the listener, a
+  callback, a tease; title plays rationed), where a talk break comes in (over the end, over the outro, or a cold
+  link after the song), and now and then a second moment in the same song. Code keeps the guardrails (no
+  impossible timings, one long break in 8, a longer break after 3 quick ones).
+- **One song ahead:** the next song's lines are written and voiced while this one plays, so they're ready when it
+  starts (matched by title, artist and length, since Spotify sometimes plays another copy than its queue showed).
 - **Small touches:** time checks rounded the way radio says them ("coming up to half past nine"), pet names and
   swearing rationed in code, a 10-line memory so jokes don't repeat, loudness-aware music dips (phone), and a
   Skip button.
@@ -64,8 +71,8 @@ GTA radio hosts.
                                           played over / between the songs, Spotify dipped underneath
 ```
 
-Lines are prepared ahead of their moment: on the PC a whole song ahead, and on the phone 2 minutes ahead (a full
-song ahead for news), because the phone voices at about 0.42× real time.
+Lines are prepared a whole song ahead on both (news too). The phone also keeps a fallback lead of 2 minutes for
+when nothing could be prepared ahead, because it voices at about 0.5× real time.
 
 ## Running it on the PC
 

@@ -141,10 +141,11 @@ sequenceDiagram
 Both versions run the same loop. It polls Spotify every ~0.25–2 seconds (faster near a moment) and keeps a small
 amount of **per-song state**.
 
-> **PC vs phone (Nov 10, 2026):** the PC (`phase4.py`) has the newer show described in this section and in §5 and
-> §8.3: the director's brief (moment + length + angle + entry), drop-ins anywhere in the song, talk-break entries,
-> two moments in one song, and preparing **one song ahead**. The phone (`OnAir.kt`) still runs the earlier
-> version (one moment per song, fixed lengths, prepared just in time); the port is next.
+> **PC and phone (Nov 13, 2026):** both run the show described in this section and in §5 and §8.3: the
+> director's brief (moment + length + angle + entry), drop-ins anywhere in the song, talk-break entries, two
+> moments in one song, preparing **one song ahead**, light dips over parts with no singing, and instrumental
+> tracks. The phone's own limits stay slower (a talk break needs 100 s of song left, a drop-in 45 s), and the
+> phone's unit tests check its logic against values from the PC code.
 
 ```mermaid
 flowchart TD
@@ -173,9 +174,9 @@ flowchart TD
 | `plan_future` → `plan` | The drop-in being prepared, then ready |
 | `switch_future` → `switch` | The talk break, ident or news being prepared, then ready (a "switch" = a handover between songs) |
 | `done` | This song's moment has happened, or been given up |
-| `length`, `angle`, `entry` | From the brief: how long he talks, what about, and where a talk break comes in (PC) |
-| `extra`, `extra_plan` | A second moment: a drop-in earlier in a song that also gets a talk break or ID (PC) |
-| `ahead` | The next song's brief and its moments being prepared during this song (PC) |
+| `length`, `angle`, `entry` | From the brief: how long he talks, what about, and where a talk break comes in |
+| `extra`, `extra_plan` | A second moment: a drop-in earlier in a song that also gets a talk break or ID |
+| `ahead` | The next song's brief and its moments being prepared during this song |
 
 **On each poll:**
 1. **Read playback:** track, `progress`, `remaining = duration − progress`.
@@ -277,8 +278,7 @@ song A ── verse ── [ chorus / chant ────────────
                          🎙 "Shoulders at least. I can tell." (music dipped)
 ```
 1. **Claude reads the timed lyrics** and returns JSON: the moment's start/end, when to start talking, and the
-   line. It is allowed to say "no good spot". On the phone it reads the last ~100s (`ending_excerpt`). On the PC
-   it reads the **whole song** from where a drop-in could start (`writer.drop_in_window`: from when it can be
+   line. It is allowed to say "no good spot". It reads the **whole song** from where a drop-in could start (`writer.drop_in_window`: from when it can be
    ready, and at least 30s in, to 15s before the end) and can pick a mid-song spot (a groove after a chorus, a
    breakdown, a chant going round), with verses, the first big chorus and solos to avoid. A line under 3 words
    or a start outside the window is refused before voicing.
@@ -291,7 +291,7 @@ song A ── verse ── [ chorus / chant ────────────
 During the line, the music **dips**. The PC uses Spotify volume (to 80%). The phone uses Android audio-focus
 ducking, *or* skips the dip if the music is quiet, measured by `LevelMeter` (see §8.10).
 
-### Two moments in one song (PC)
+### Two moments in one song
 ```
 song A ── [ chant ] ──────────────────────────╲ 🎙 talk break ──| song B
               🎙 extra drop-in                ↑ the song's ending as usual
@@ -588,6 +588,7 @@ lines can be written and voiced in the background (§4).
 ```mermaid
 flowchart LR
     F["RSS feeds per station: newest 8 each, last 7 days"] --> P["Pool of news items"]
+    G["World news feeds (BBC, The Guardian): newest 6 each, last 2 days"] --> P
     S["Web search about the next song's artist"] -- "dated in code from page age, last 14 days" --> P
     W["Open-Meteo weather, every other bulletin"] --> Wr
     P --> Wr["write_segment in the host's persona: JSON with opening, stories, closing"]
@@ -597,6 +598,9 @@ flowchart LR
 ```
 - **Facts only from the items.** The writer may only use facts in the fetched items, never its memory. At most
   1 story about the next song's artist.
+- **Not only music:** items from the world feeds are marked "world news"; the guide asks for often one story people
+  anywhere would care about (major events, science, space, tech, global sport or culture; no local or routine
+  politics, crime or minor stories), told calmly and without jokes when it's serious. At most 170 words in all.
 - **Dates checked in code.** Claude can't reliably judge recency (with one search tool version it couldn't even
   see the dates), so code dates each story from the search result's page age and drops anything stale.
 - **Timing on the phone:** a ~60s bulletin takes ~2.5 min to voice, so it's prepared during the **song before**
@@ -643,6 +647,25 @@ flowchart LR
   director apply from the next show.
 
 ---
+
+### 8.13 Keeping the RJ sounding natural (Nov 11–13 fixes)
+These came from listening sessions; each is a rule in code or in the prompts, on both PC and phone.
+
+| Problem heard | Fix |
+|---|---|
+| Lines about the song itself ("4 scandalous in a row", "the part with many 'right'") | A rule in every persona: lyrics are for timing only, never counted, narrated or quoted. Angles carry a type (fact, story, listener, life, era, tease, callback, title_play); code allows no type twice in a row and a title play once in 5 (the schema's enum leaves the others out). A drop-in that repeats 4+ words from the lyrics gets one rewrite (`quotes_lyrics`). |
+| The dip as deep over an instrumental intro as over singing | `lyrics.singing_between` checks who's singing under the RJ; no singing → Spotify only to 90% (`INSTRUMENTAL_DUCK` / `INSTRUMENTAL_LEVEL`). The phone uses Spotify's own volume for it (Android's duck has one, deeper, depth). Built in, no setting. |
+| The director thought the host had "just dropped in over this song" (it was the song before) | Its memory lines say which song got what: `- A: drop-in (one-liner) (then B)`, explained in the prompt. |
+| Verbal tics ("takes its sweet time" in three intros) | `repeated_phrases()`: three-word phrases in two or more of the last 10 lines (not mostly common words, not the station name or taglines) are listed for the next line to avoid. |
+| A drop-in with no dip: the phone's loudness meter read -96 dB (its silence value) | At -80 dB or below while music plays, the meter has lost the output: usual dip, meter restarted. |
+| Silence on trance and electronic playlists (no lyrics, so no drop-ins and only pause-and-talk links) | Instrumental tracks (below). |
+
+**Instrumental tracks.** Each lyrics lookup records a kind next to the cached lyrics (`<id>.kind`: synced, plain,
+instrumental, none), using LRCLIB's `instrumental` flag. `lyrics.instrumental(track, before, after)` says a track is
+instrumental if LRCLIB marks it, or, for a track LRCLIB doesn't know, if at least 3 of the 3 songs before and 3 after
+have a known kind and two thirds or more of those are instrumental. Then drop-ins are possible (a stretch well into
+the track, light dip) and a talk break into it runs over the beat instead of pausing. Anything it can't tell about
+keeps regular talk breaks. On a 30-track trance playlist: 10 marked, 2 guessed, 18 regular.
 
 ## 9. Concurrency model
 
@@ -725,7 +748,7 @@ anything:
 | `voice_audition.py --set X` | Candidate voices for a host |
 | `tts_lightweight.py` | fp32 vs fp16 vs int8: speed, memory, tone and hiss |
 | `phase4.py --jump` / the phone's test mode | Jumps straight to each moment in a real show |
-| `ShowLogicTest.kt` | Unit tests: the clock's exact mix, lyrics parsing and `fitDropIn` match the PC; plus a live lyrics + Claude test |
+| `make_parity.py` + `ShowLogicTest.kt` | Unit tests: the phone matches answers from the PC code (lyrics excerpts and song shapes, singing checks, break sizing, drop-in windows, line cleanup, quote and phrase checks), plus the length rules, the instrumental guess and a live lyrics + Claude test |
 | Debug broadcasts (phone) | `adb shell am broadcast -a com.example.spotifyrj.TEST_DROPIN` / `TEST_NEWS` |
 
 The phone logs everything under the tag `SpotifyRJ`. The listening sessions were followed with `adb logcat`.
@@ -743,7 +766,7 @@ The phone logs everything under the tag `SpotifyRJ`. The listening sessions were
 3. **Prepare ahead rather than stream.**
    - *Why:* simpler and robust. Timing needs the line's real length, which you only know after voicing.
    - *Cost:* the time checks get stale, fixed by writing for the air time.
-   - *Later (PC): a whole song ahead.* Writing and voicing are the slow part, so the next song's lines are made
+   - *Later: a whole song ahead.* Writing and voicing are the slow part, so the next song's lines are made
      while this one plays. The cost: wasted work when the song changes, and a subtle bug class. Spotify sometimes
      plays another copy than its queue showed, so "is this the song I prepared for?" needs a title, artist and
      length match, and a dropped line must leave the host's memory, or the director thinks it was said ("Two West

@@ -5,6 +5,8 @@ fetched here.
 Sources:
 - RSS feeds from music outlets (free, no key), per station: rock news for Midnight Amp, pop and
   celebrity news for Neon.
+- World news feeds (WORLD_FEEDS, every station): globally relevant headlines, so a bulletin isn't only
+  about music (user, Nov 13). The writer picks at most a couple and keeps serious ones respectful.
 - Claude's web search (server-side tool, $10 per 1,000 searches) for news about the next song's artist
   (at most one such story per bulletin; the rest is general news). Each story's date is checked in code against the search result's page age.
 - Weather: Open-Meteo (free, no key) for a city set in .env (RJ_WEATHER_CITY, default Beverly Hills).
@@ -38,6 +40,14 @@ FEEDS = {
         "NME": "https://www.nme.com/news/music/feed",
     },
 }
+# Globally relevant news for every station (NPR left out: mostly US politics; BBC Science: mostly UK-local).
+WORLD_FEEDS = {
+    "BBC News": "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "BBC News (technology)": "https://feeds.bbci.co.uk/news/technology/rss.xml",
+    "The Guardian": "https://www.theguardian.com/world/rss",
+}
+WORLD_MAX_PER_FEED = 6
+WORLD_MAX_AGE = timedelta(days=2)  # world news goes stale faster than music news
 FEED_MAX_AGE = timedelta(days=7)
 SEARCH_MAX_AGE = timedelta(days=14)
 HEADERS = {"User-Agent": "Mozilla/5.0 (personal radio project)"}
@@ -53,11 +63,13 @@ class NewsItem:
     date: datetime | None
     url: str
     artist: str | None = None  # set for artist-search results
+    world: bool = False  # from a world news feed (not music)
 
     def for_prompt(self) -> str:
         when = self.date.strftime("%Y-%m-%d") if self.date else "date unknown"
         about = f" [about {self.artist}]" if self.artist else ""
-        return f"[{self.id}] {self.source}, {when}{about}: {self.headline}. {self.facts}"
+        kind = " [world news]" if self.world else ""
+        return f"[{self.id}] {self.source}, {when}{about}{kind}: {self.headline}. {self.facts}"
 
 
 def _clean(text: str) -> str:
@@ -68,16 +80,19 @@ def _clean(text: str) -> str:
 # ── RSS ───────────────────────────────────────────────────────────────────────
 
 def feed_items(host_key: str, max_per_feed: int = 8) -> list[NewsItem]:
-    """Recent headlines from this station's feeds (last FEED_MAX_AGE). Feeds that fail are skipped."""
+    """Recent headlines from this station's feeds (last FEED_MAX_AGE) and the world news feeds (last
+    WORLD_MAX_AGE, fewer per feed). Feeds that fail are skipped."""
     now = datetime.now(timezone.utc)
     items: list[NewsItem] = []
-    for source, url in FEEDS[host_key].items():
+    feeds = [(s, u, False) for s, u in FEEDS.get(host_key, {}).items()] + [(s, u, True) for s, u in WORLD_FEEDS.items()]
+    for source, url, world in feeds:
+        limit, max_age = (WORLD_MAX_PER_FEED, WORLD_MAX_AGE) if world else (max_per_feed, FEED_MAX_AGE)
         try:
             root = ET.fromstring(requests.get(url, headers=HEADERS, timeout=15).content)
         except Exception:
             continue
         for it in root.iter("item"):
-            if len([i for i in items if i.source == source]) >= max_per_feed:
+            if len([i for i in items if i.source == source]) >= limit:
                 break
             title = _clean(it.findtext("title"))
             if not title:
@@ -86,10 +101,11 @@ def feed_items(host_key: str, max_per_feed: int = 8) -> list[NewsItem]:
                 date = parsedate_to_datetime(it.findtext("pubDate") or "")
             except (TypeError, ValueError):
                 date = None
-            if date and now - date > FEED_MAX_AGE:
+            if date and now - date > max_age:
                 continue
             facts = _clean(it.findtext("description"))[:400]
-            items.append(NewsItem(f"r{len(items) + 1}", source, title, facts, date, it.findtext("link") or ""))
+            items.append(NewsItem(f"r{len(items) + 1}", source, title, facts, date, it.findtext("link") or "",
+                                  world=world))
     return items
 
 

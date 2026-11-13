@@ -42,6 +42,11 @@ import kotlin.math.roundToInt
  *              🎙️ RJ talking ─────────────────────────╮
  *                                 song B (ducked) ────┴──↗ full volume once the RJ stops
  *
+ * Each talk break and drop-in also gets a length (one-liner to long, [Station.LENGTHS]) and, from the program
+ * director, an angle, an entry for talk breaks (over the end, over the outro, or cold) and now and then a second
+ * moment (a drop-in earlier in a song with a talk break or ID). Once a song's own moments are ready, the next
+ * song's are decided and prepared in the background ("one ahead"), as on the PC.
+ *
  * Differences from the PC: Kokoro takes ~2.2x real time on the phone, so talk breaks are written
  * and voiced well ahead ([RJSettings.talkBreakLeadSeconds]) and idents are voiced once and kept;
  * Spotify is dipped by Android audio focus instead of Web API volume steps (drop-ins can use
@@ -104,6 +109,7 @@ class OnAir(
         val startS: Double,
         val timingNote: String,
         val planS: Double,
+        val instrumental: Boolean = false, // nobody singing under him: only a light dip
     )
 
     /** [plan] is null when there's no drop-in in this song, and [reason] says why. */
@@ -123,7 +129,24 @@ class OnAir(
         val prepS: Double = 0.0,
         val channels: Int = 1, // jingles are stereo
         val boostDb: Float? = null, // null: the Settings voice boost (jingles: none, they're mastered loud)
+        val length: String = "", // talk breaks: how long (Station.LENGTHS)
+        val entry: String = "over_end", // talk breaks: where he comes in (over_end, outro, cold)
+        val instrumental: Boolean = false, // nobody singing under him (song A's last stretch, song B's intro): light dip
     )
+
+    /** The next song's moments, decided and prepared during this song ("one ahead"). */
+    private class Ahead(
+        val track: Track,
+        val after: Track?, // the song after it (what its talk break introduces)
+        val decide: Deferred<Brief>,
+        val before: List<String> = emptyList(), // ids of the songs before it (for guessing instrumentals)
+        val afterIds: List<String> = emptyList(), // ids of the songs after it
+    ) {
+        var started = false // its moments have been sent off to be prepared
+        var dropIn: Deferred<DropInResult>? = null
+        var talkBreak: Deferred<Switch?>? = null
+        var extra: Deferred<DropInResult>? = null
+    }
 
     private fun log(text: String) {
         Log.i(TAG, text)
@@ -139,9 +162,16 @@ class OnAir(
         val idents = async { voiceIdents() }
         identsReady = idents
         val clock = FormatClock()
+        val lengths = Lengths()
         // Program director mode: Claude picks which song gets what (the clock's round still sets the mix).
-        val director = if (settings.programDirector) Director(writer, lyrics, clock, this) else null
-        var deciding: Deferred<Pair<Moment, String>>? = null
+        val director = if (settings.programDirector) Director(writer, lyrics, clock, lengths, this) else null
+        var deciding: Deferred<Brief>? = null
+        fun clockBrief(): Brief {
+            val k = clock.next()
+            val l = lengths.pick(k)
+            lengths.note(l, k)
+            return Brief(k, l)
+        }
         // News: about once every Station.NEWS_EVERY songs. Voicing a bulletin takes the phone ~100 s, so it's
         // prepared during the song before (once that song's own talk break or drop-in has been voiced).
         val newsOn = settings.news && voice.newsPieces(host.station) != null
@@ -161,6 +191,79 @@ class OnAir(
         var jumped = false
         var holdUntilS = 0.0 // test mode: don't jump within this song before this many seconds in
         var holdNextS = 0.0 // ...set for the next song after a talk break / ident, to hear its vocals land
+        var brief = Brief(Moment.STRAIGHT, null) // this song's: length, angle, entry, extra
+        // A second moment: a drop-in earlier in a song that also gets a talk break or station ID.
+        var extraJob: Deferred<DropInResult>? = null
+        var extraPlan: DropIn? = null
+        var extraDone = true
+        var extraJumped = false
+        // One ahead: the next song's moments, prepared during this song.
+        var ahead: Ahead? = null
+        var aheadTried = false
+        var pending: Ahead? = null // what was prepared for this song (used once its brief is known)
+        var pendingVersion = false // ...for another copy of it (a different length): re-time the drop-ins
+        var fromAhead = false // this song's talk break was prepared during the song before
+        val played = ArrayDeque<String>() // ids of the last few songs before this one (to guess instrumental tracks)
+        fun playedNow() = played.toList()
+
+        /** A prepared line that won't air: out of the host's memory (else the director thinks it was said). */
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        fun forgetPrepared(job: Deferred<*>?) {
+            job?.cancel()
+            if (job == null || !job.isCompleted || job.isCancelled) return
+            val line = when (val r = runCatching { job.getCompleted() }.getOrNull()) {
+                is DropInResult -> r.plan?.pick?.line
+                is Switch -> r.line
+                else -> null
+            }
+            line?.let(writer::forget)
+        }
+
+        /** This song's brief is known: set it up, using what was prepared during the last song if it fits. */
+        fun applyBrief(b: Brief, track: Track, progressS: Double, prepared: Ahead?, version: Boolean) {
+            var b2 = b
+            var drop = prepared?.dropIn
+            var talk = prepared?.talkBreak
+            var extraPrep = prepared?.extra
+            if (version) {
+                // Another copy of the song, other timings: keep the decision, plan the timing again (drop-ins, an
+                // outro entry). A plain talk break only depends on the next song, so it stays.
+                forgetPrepared(drop); drop = null
+                forgetPrepared(extraPrep); extraPrep = null
+                if (b2.entry == "outro") {
+                    forgetPrepared(talk); talk = null
+                    val tail = Director.outroTail(track, lyrics.peek(track.id))
+                    b2 = b2.copy(entry = if (tail != null) "outro" else "over_end", outroS = tail)
+                }
+            }
+            brief = b2
+            kind = b2.kind
+            var label = kind.label + (b2.length?.let { " (${it.replace('_', '-')})" } ?: "")
+            if (b2.entry != null && b2.entry != "over_end") label += ", ${b2.entry} entry"
+            if (b2.extra != null) label += " + a drop-in earlier (${b2.extra.length.replace('_', '-')})"
+            b2.why?.let { log("director → $label: $it") }
+            b2.angle?.let { log("angle: $it") }
+            b2.extra?.angle?.let { log("drop-in angle: $it") }
+            RJ.moment.value = "This song's ending: $label"
+            if (kind == Moment.DROP_IN) {
+                val before = playedNow()
+                planJob = drop ?: async { planDropIn(track, progressS, b2.length ?: "short", b2.angle, before = before) }
+            } else {
+                forgetPrepared(drop)
+            }
+            fromAhead = kind == Moment.TALK_BREAK && talk != null
+            if (fromAhead) switchJob = talk else forgetPrepared(talk)
+            val extra = b2.extra.takeIf { kind == Moment.TALK_BREAK || kind == Moment.STATION_ID }
+            extraDone = extra == null
+            extraJob = if (extra != null) {
+                val before = playedNow()
+                extraPrep ?: async { planDropIn(track, progressS, extra.length, extra.angle, beforeBreak = true, before = before) }
+            } else {
+                forgetPrepared(extraPrep)
+                null
+            }
+            if (prepared != null) log("(prepared during the last song)")
+        }
 
         log("On air" + if (jump) " (test mode: jumping ahead to each moment)" else "")
         status("On air, waiting for music")
@@ -180,6 +283,7 @@ class OnAir(
                     val remainingS = durationS - progressS
 
                     if (track.id != currentId) {
+                        currentId?.let { played.addLast(it); while (played.size > Lyrics.NEIGHBOURS) played.removeFirst() }
                         // A talk break that was ready but didn't get to air before Spotify moved on (it was
                         // late, or Crossfade/Automix): pause the new song, talk, restart it from the top.
                         val late = switchJob?.takeIf { it.isCompleted && !it.isCancelled }?.await() ?: switch
@@ -189,8 +293,25 @@ class OnAir(
                         }
                         planJob?.cancel()
                         switchJob?.cancel()
+                        extraJob?.cancel()
                         planJob = null; plan = null; switchJob = null; switch = null
+                        extraJob = null; extraPlan = null; extraDone = true; extraJumped = false
+                        brief = Brief(Moment.STRAIGHT, null)
                         done = false; jumped = false
+                        // What was prepared for the next song: is this it? (Spotify can play another copy than its
+                        // queue showed: Glamorous with another id, a 2018 remaster for the queue's 2001 one.)
+                        val prepared = ahead
+                        val match = prepared?.let { matchSong(it.track, track) }
+                        ahead = null
+                        aheadTried = false
+                        pending = null
+                        if (prepared != null && match == null) {
+                            log("(dropped what was prepared for '${prepared.track.name}' [${prepared.track.id}]: " +
+                                "'${track.name}' [${track.id}] came on)")
+                            prepared.decide.cancel()
+                            listOf(prepared.dropIn, prepared.talkBreak, prepared.extra).forEach { forgetPrepared(it) }
+                            director?.forgetLast()
+                        }
                         holdUntilS = holdNextS; holdNextS = 0.0
                         currentId = track.id
                         deciding?.cancel()
@@ -208,6 +329,16 @@ class OnAir(
                             continue
                         }
                         if (newsOn && songsSinceNews >= Station.NEWS_EVERY - 1) newsWanted = true
+                        if (prepared != null && match != null) {
+                            if (match == "version") log("('${track.name}' came on in place of '${prepared.track.name}': " +
+                                "same song, different length; timing it again)")
+                            log("♪ ${track.name} — ${track.artists} (${minSec(durationS)})")
+                            pending = prepared
+                            pendingVersion = match == "version"
+                            deciding = prepared.decide // usually done long ago
+                            launch { prefetchNext() }
+                            continue
+                        }
                         if (director != null) {
                             // Decided in the background; the moments below wait for it.
                             log("♪ ${track.name} — ${track.artists} (${minSec(durationS)}) → director deciding...")
@@ -222,11 +353,9 @@ class OnAir(
                             deciding = async { director.decide(track, queue, progressS) }
                             continue
                         }
-                        kind = clock.next()
-                        log("♪ ${track.name} — ${track.artists} (${minSec(durationS)}) → ending: ${kind.label}")
-                        RJ.moment.value = "This song's ending: ${kind.label}"
+                        log("♪ ${track.name} — ${track.artists} (${minSec(durationS)})")
+                        applyBrief(clockBrief(), track, progressS, null, false)
                         launch { prefetchNext() }
-                        if (kind == Moment.DROP_IN) planJob = async { planDropIn(track, progressS) }
                         continue
                     }
 
@@ -238,12 +367,117 @@ class OnAir(
                             continue
                         }
                         deciding = null
-                        val (decided, why) = decision.await()
-                        kind = decided
-                        log("director → ${kind.label}: $why")
-                        RJ.moment.value = "This song's ending: ${kind.label}"
-                        if (kind == Moment.DROP_IN) planJob = async { planDropIn(track, playback.progressMs / 1000.0) }
+                        val decided = try {
+                            decision.await()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            log("⚠ the decision made ahead failed (${e.javaClass.simpleName}); format clock instead")
+                            clockBrief()
+                        }
+                        applyBrief(decided, track, playback.progressMs / 1000.0, pending, pendingVersion)
+                        pending = null
                         continue
+                    }
+
+                    // ── One ahead: decide and prepare the next song's moments once this song's are ready ──
+                    val ownReady = done || when (kind) {
+                        Moment.DROP_IN -> planJob == null
+                        Moment.TALK_BREAK, Moment.NEWS -> switch != null
+                        else -> true
+                    }
+                    if (!aheadTried && ownReady && (extraDone || extraJob == null)) {
+                        aheadTried = true
+                        if (!newsWanted && newsJob == null) { // a song due a bulletin gets it, prepared on its own
+                            val queue = try {
+                                api.queue()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                emptyList()
+                            }
+                            val up = queue.firstOrNull()
+                            if (up != null) {
+                                val rest = queue.drop(1)
+                                // Its start is `remainingS` away: a negative position, so timing and time checks fit.
+                                val at = -remainingS
+                                ahead = Ahead(up, rest.firstOrNull(), async { director?.decide(up, rest, at) ?: clockBrief() },
+                                    before = playedNow() + track.id, afterIds = rest.map { it.id })
+                            }
+                        }
+                    }
+                    val next = ahead
+                    if (next != null && !next.started && next.decide.isCompleted) {
+                        next.started = true
+                        val b = try {
+                            next.decide.await()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }
+                        if (b == null) {
+                            ahead = null
+                        } else {
+                            val at = -remainingS
+                            val busy = b.kind == Moment.DROP_IN || b.kind == Moment.TALK_BREAK || b.extra != null
+                            log("next song ('${next.track.name}'): ${b.kind.label}" +
+                                (b.length?.let { " (${it.replace('_', '-')})" } ?: "") +
+                                (if (b.extra != null) " + a drop-in earlier" else "") +
+                                if (busy) ", preparing it now" else " (nothing to prepare)")
+                            if (b.kind == Moment.DROP_IN) {
+                                next.dropIn = async {
+                                    planDropIn(next.track, at, b.length ?: "short", b.angle, next.after, before = next.before,
+                                        afterIds = next.afterIds)
+                                }
+                            } else if (b.kind == Moment.TALK_BREAK && next.after != null) {
+                                val upEndMs = SystemClock.elapsedRealtime() + (remainingS * 1000).toLong() + next.track.durationMs
+                                next.talkBreak = async {
+                                    prepareTalkBreak(next.track, upEndMs, b.length ?: "standard", b.angle, b.entry ?: "over_end",
+                                        next.after, before = next.before, afterIds = next.afterIds.drop(1))
+                                }
+                            }
+                            val ex = b.extra
+                            if (ex != null) {
+                                next.extra = async {
+                                    planDropIn(next.track, at, ex.length, ex.angle, next.after, beforeBreak = true,
+                                        before = next.before, afterIds = next.afterIds)
+                                }
+                            }
+                        }
+                    }
+
+                    // ── Extra drop-in: a second moment in this song, before its talk break / station ID ──
+                    if (!extraDone) {
+                        val job = extraJob
+                        val ready = extraPlan
+                        if (ready == null && job != null && job.isCompleted) {
+                            extraJob = null
+                            val result = job.await()
+                            val p = result.plan?.takeIf { progressS <= it.startS - 1 }
+                            if (p != null) {
+                                extraPlan = p
+                                log("extra drop-in: RJ in at ${mmss(p.startS)} for ${secs(p.speechS)} · ${p.pick.moment}")
+                            } else {
+                                log("no extra drop-in (${if (result.plan != null) "that moment has already passed" else result.reason})")
+                                extraDone = true
+                            }
+                        } else if (ready != null && jump && !extraJumped && progressS >= holdUntilS) {
+                            extraJumped = true
+                            val target = ready.startS - JUMP_LEAD_S
+                            if (target > progressS + 1) {
+                                api.seek((target * 1000).toLong())
+                                log("(jumped to ${mmss(target)})")
+                                delay(500)
+                                continue
+                            }
+                        } else if (ready != null && ready.startS - progressS <= 3) {
+                            dropIn(ready, playback, readAtMs)
+                            extraDone = true
+                            status("♪ ${track.name} — ${track.artists}")
+                            log("extra drop-in done; on to this song's ending")
+                            continue
+                        }
                     }
 
                     // ── Drop-in ──
@@ -269,6 +503,7 @@ class OnAir(
                             } else {
                                 log("no drop-in ($reason) → talk break instead")
                                 kind = Moment.TALK_BREAK
+                                brief = brief.copy(kind = Moment.TALK_BREAK, angle = null, entry = "over_end", outroS = null)
                                 RJ.moment.value = "This song's ending: talk break (no drop-in spot)"
                             }
                         } else if (ready != null && jump && !jumped) {
@@ -328,10 +563,16 @@ class OnAir(
 
                     if ((kind == Moment.TALK_BREAK || kind == Moment.STATION_ID || kind == Moment.NEWS) && !done) {
                         // Test mode prepares straight away and jumps once it's ready.
-                        if (switchJob == null && switch == null && (remainingS <= talkBreakLeadS || jump)) {
+                        val lead = talkBreakLeadS + if (kind == Moment.TALK_BREAK) brief.outroS ?: 0.0 else 0.0
+                        if (switchJob == null && switch == null && (remainingS <= lead || jump)) {
                             switchJob = if (kind == Moment.TALK_BREAK) {
                                 val songEndMs = SystemClock.elapsedRealtime() + (remainingS * 1000).toLong()
-                                async { prepareTalkBreak(track, songEndMs) }
+                                val b = brief
+                                val before = playedNow()
+                                async {
+                                    prepareTalkBreak(track, songEndMs, b.length ?: "standard", b.angle, b.entry ?: "over_end",
+                                        before = before)
+                                }
                             } else {
                                 val n = identsPlayed++
                                 async { prepareIdent(idents, n) }
@@ -347,10 +588,10 @@ class OnAir(
                             } else {
                                 switch = s
                                 if (kind == Moment.TALK_BREAK) {
-                                    val post = if (s.introS != null) "hits the post: next song's vocals at ${secs(s.introS)}"
-                                    else "normal link (${s.note})"
-                                    log("talk break ready: ${secs(s.speechS)}, starts ${secs(s.startBeforeEndS)} before " +
-                                        "the end · $post (prepared in ${secs(s.prepS)})")
+                                    log("talk break ready (${s.length.replace('_', '-')}): ${secs(s.speechS)}, starts " +
+                                        "${secs(s.startBeforeEndS)} before the end · ${landing(s)}" +
+                                        (if (s.instrumental) " (no singing under him: light dip)" else "") + " (prepared in " +
+                                        "${secs(s.prepS)}${if (fromAhead) ", during the song before" else ""})")
                                     RJ.moment.value = "Talk break, ${secs(s.speechS)}, starts ${secs(s.startBeforeEndS)} " +
                                         "before the end" + if (s.introS != null) " (hits the post)" else ""
                                 } else if (kind == Moment.NEWS) {
@@ -362,7 +603,7 @@ class OnAir(
                         }
                         val s = switch
                         if (s != null) {
-                            if (jump && !jumped && progressS >= holdUntilS) {
+                            if (jump && !jumped && extraDone && progressS >= holdUntilS) {
                                 jumped = true
                                 val target = durationS - s.startBeforeEndS - JUMP_LEAD_S
                                 if (target > progressS + 3) {
@@ -391,7 +632,7 @@ class OnAir(
                     }
 
                     val near = (kind == Moment.DROP_IN && plan != null && !done && plan.startS - progressS < 6) ||
-                        remainingS < 30
+                        remainingS < 30 || extraPlan?.let { !extraDone && it.startS - progressS < 6 } == true
                     delay(if (near) POLL_FAST_MS else POLL_SLOW_MS)
                 } catch (e: CancellationException) {
                     throw e
@@ -439,23 +680,36 @@ class OnAir(
         return ready
     }
 
-    /** Timed lyrics → Claude's pick → voiced line. */
-    private suspend fun planDropIn(track: Track, progressS: Double): DropInResult = try {
+    /**
+     * Timed lyrics → Claude's pick → voiced line, [length] long, about [angle] (the director's idea).
+     * [progressS]: where the song is now (negative: it starts that far from now, prepared ahead). [after]: the
+     * song after it (default: next in Spotify's queue). [beforeBreak]: the song also has a talk break or station
+     * ID at its end, so the drop-in finishes well before it.
+     */
+    private suspend fun planDropIn(
+        track: Track, progressS: Double, length: String = "short", angle: String? = null, after: Track? = null,
+        beforeBreak: Boolean = false, before: List<String> = emptyList(), afterIds: List<String>? = null,
+    ): DropInResult = try {
         val durationS = track.durationMs / 1000.0
         val found = lyrics.fetch(track)
         val lines = found.lines
-        if (lines == null) {
+        val queue = if (after == null || afterIds == null) try {
+            api.queue()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        } else emptyList()
+        val upcoming = after ?: queue.firstOrNull()
+        // No lyrics but instrumental (LRCLIB says so, or a guess from the songs around): anywhere works, light dip.
+        val instr = if (lines == null) lyrics.instrumental(track.id, before, afterIds ?: queue.map { it.id }) else null
+        if (lines == null && instr == null) {
             DropInResult(null, found.status)
         } else {
-            val upcoming = try {
-                api.queue().firstOrNull()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            }
             val t0 = SystemClock.elapsedRealtime()
-            val pick = writer.planDropIn(track, upcoming, Lyrics.endingExcerpt(lines, durationS), progressS)
+            val window = RJWriter.dropInWindow(durationS, progressS, Director.MIN_DROP_IN_S, beforeBreak)
+            val excerpt = lines?.let { Lyrics.excerptFrom(it, durationS, maxOf(window.first - 20, 0.0)) } ?: ""
+            val pick = writer.planDropIn(track, upcoming, excerpt, progressS, window, length, angle, instr)
             val planS = (SystemClock.elapsedRealtime() - t0) / 1000.0
             if (!pick.dropIn || pick.line.isEmpty()) {
                 DropInResult(null, pick.reason.ifEmpty { "nothing to say" })
@@ -466,7 +720,8 @@ class OnAir(
                 if (startS + speechS > durationS - END_MARGIN_S) {
                     DropInResult(null, "line (${secs(speechS)}) would run too close to the end of the song")
                 } else {
-                    DropInResult(DropIn(pick, audio, speechS, startS, note, planS), "")
+                    val instrumental = instr != null || !Lyrics.singingBetween(lines, startS, startS + speechS, track.name, track.mainArtist)
+                    DropInResult(DropIn(pick, audio, speechS, startS, note, planS, instrumental), "")
                 }
             }
         }
@@ -478,44 +733,87 @@ class OnAir(
     }
 
     /**
-     * A switchover link, timed to hit the post when we know where the next song's vocals start.
-     * [songEndMs]: when the current song ends (elapsedRealtime), so the time check fits when it airs.
+     * A switchover link, [length] long, timed to hit the post when we know where the next song's vocals start.
+     * [songEndMs]: when [track] ends (elapsedRealtime), so the time check fits when it airs. [angle]: the
+     * director's idea. [entry]: where he comes in: "over_end" (the last few seconds of the song), "outro" (as the
+     * singing ends, over the instrumental outro) or "cold" (after the song ends, music paused). [upcoming]: the
+     * song it hands over to (default: next in Spotify's queue; given when prepared a song ahead).
      */
-    private suspend fun prepareTalkBreak(track: Track, songEndMs: Long): Switch? = try {
-        val upcoming = api.queue().firstOrNull()
-        if (upcoming == null) {
+    private suspend fun prepareTalkBreak(
+        track: Track, songEndMs: Long, length: String = "standard", angle: String? = null, entry: String = "over_end",
+        upcoming: Track? = null, before: List<String> = emptyList(), afterIds: List<String>? = null,
+    ): Switch? = try {
+        val queue = if (upcoming == null || afterIds == null) api.queue() else emptyList()
+        val next = upcoming ?: queue.firstOrNull()
+        val laterIds = afterIds ?: queue.drop(1).map { it.id }
+        if (next == null) {
             log("talk break: nothing queued after this song")
             null
         } else {
-            status("♪ ${track.name} — writing the talk break for '${upcoming.name}'...")
+            status("♪ ${track.name} — writing the talk break for '${next.name}'...")
             val t0 = SystemClock.elapsedRealtime()
-            val upLyrics = lyrics.fetch(upcoming)
-            val vocals = Lyrics.firstVocal(upLyrics.lines, upcoming.name, upcoming.mainArtist)
-            if (vocals != null && vocals >= MIN_INTRO_S) {
-                val intro = minOf(vocals, MAX_INTRO_S)
-                val onAirInS = (songEndMs - SystemClock.elapsedRealtime()) / 1000.0 - TALK_OVER_A_S
-                val line = writer.writeLink(track, upcoming, introS = intro, totalS = TALK_OVER_A_S + intro, onAirInS = onAirInS)
-                val audio = voice.synth(line, host)
-                val speechS = audio.samples.size.toDouble() / audio.sampleRate
+            val upLyrics = lyrics.fetch(next)
+            val vocals = Lyrics.firstVocal(upLyrics.lines, next.name, next.mainArtist)
+            // Instrumental tracks (LRCLIB says so, or a guess from the songs around): talk over the beat, light dip.
+            val aInstr = lyrics.instrumental(track.id, before, listOf(next.id) + laterIds)
+            val bInstr = lyrics.instrumental(next.id, before + track.id, laterIds)
+            val overBeat = vocals == null && bInstr != null // no vocals to land on: over the beat into its start
+            val intro = if (overBeat) MAX_INTRO_S else vocals?.takeIf { it >= MIN_INTRO_S }?.let { minOf(it, MAX_INTRO_S) }
+            val note = when {
+                intro != null -> ""
+                vocals != null -> "vocals start straight away"
+                else -> "next song's vocal start unknown: ${upLyrics.status}"
+            }
+            var way = entry
+            var len = length
+            var tail: Double? = null
+            if (way == "outro") {
+                tail = Director.outroTail(track, lyrics.fetch(track).lines)
+                if (tail == null) way = "over_end" else len = RJWriter.outroPlan(len, tail, intro).first
+            }
+            val toEndS = (songEndMs - SystemClock.elapsedRealtime()) / 1000.0 // until this song ends
+            val line = when {
+                way == "cold" -> writer.writeLink(track, next, onAirInS = toEndS, length = len, angle = angle, entry = "cold")
+                way == "outro" -> writer.writeLink(track, next, introS = intro, onAirInS = toEndS - tail!!, length = len,
+                    angle = angle, entry = "outro", tailS = tail)
+                intro != null -> {
+                    val total = RJWriter.postTotal(len, intro)
+                    val overA = total?.let { maxOf(it - intro, MIN_OVER_A_S) } ?: MIN_OVER_A_S
+                    writer.writeLink(track, next, introS = intro, onAirInS = toEndS - overA, length = len, angle = angle,
+                        nextInstrumental = overBeat)
+                }
+                else -> writer.writeLink(track, next, onAirInS = toEndS - talkOverS, length = len, angle = angle)
+            }
+            val audio = voice.synth(line, host)
+            val speechS = audio.samples.size.toDouble() / audio.sampleRate
+            val prepS = (SystemClock.elapsedRealtime() - t0) / 1000.0
+            val base = Switch(nextId = next.id, line = line, audio = audio, speechS = speechS, startBeforeEndS = talkOverS,
+                overlapMs = null, pauseSongA = true, note = if (overBeat) "next track $bInstr: over the beat" else note,
+                prepS = prepS, length = len, entry = way)
+            val sw = when {
+                // Song A plays out and pauses; he starts as it ends, song B comes in under his last words.
+                way == "cold" -> base.copy(startBeforeEndS = COLD_START_S, note = "cold link")
+                // Come in as the singing ends. With an intro, song B starts by itself and he lands on its vocals (or
+                // stops before them); if his line runs longer than outro + intro, start a little earlier.
+                way == "outro" && intro != null -> base.copy(startBeforeEndS = maxOf(tail!!, speechS - intro),
+                    overlapMs = 0L, pauseSongA = false, introS = intro)
+                way == "outro" -> base.copy(startBeforeEndS = tail!!)
                 // Start so he finishes `intro` seconds after this song ends: song B starts by itself at
                 // the end of song A, and its vocals come in just as he stops.
-                Switch(
-                    nextId = upcoming.id, line = line, audio = audio, speechS = speechS,
-                    startBeforeEndS = (speechS - intro).coerceIn(MIN_OVER_A_S, MAX_OVER_A_S),
-                    overlapMs = 0L, pauseSongA = false, introS = intro,
-                    prepS = (SystemClock.elapsedRealtime() - t0) / 1000.0,
-                )
+                intro != null -> base.copy(startBeforeEndS = (speechS - intro).coerceIn(MIN_OVER_A_S, MAX_OVER_A_S),
+                    overlapMs = 0L, pauseSongA = false, introS = intro)
+                else -> base
+            }
+            // A light dip when nobody's singing under him: song A's last stretch has no vocals, and he finishes by the
+            // next song's vocals (it starts by itself under him). Normal and cold links keep the usual behaviour.
+            if (sw.pauseSongA) {
+                sw
             } else {
-                val onAirInS = (songEndMs - SystemClock.elapsedRealtime()) / 1000.0 - talkOverS
-                val line = writer.writeLink(track, upcoming, onAirInS = onAirInS)
-                val audio = voice.synth(line, host)
-                Switch(
-                    nextId = upcoming.id, line = line, audio = audio,
-                    speechS = audio.samples.size.toDouble() / audio.sampleRate,
-                    startBeforeEndS = talkOverS, overlapMs = null, pauseSongA = true,
-                    note = if (vocals != null) "vocals start straight away" else "next song's vocal start unknown: ${upLyrics.status}",
-                    prepS = (SystemClock.elapsedRealtime() - t0) / 1000.0,
-                )
+                val durationS = track.durationMs / 1000.0
+                val overA = aInstr != null || !Lyrics.singingBetween(lyrics.fetch(track).lines, durationS - sw.startBeforeEndS,
+                    durationS, track.name, track.mainArtist)
+                val intoB = sw.speechS - sw.startBeforeEndS
+                sw.copy(instrumental = overA && (intoB <= 0 || (sw.introS != null && intoB <= sw.introS + 1)))
             }
         }
     } catch (e: CancellationException) {
@@ -526,6 +824,35 @@ class OnAir(
         Log.e(TAG, "Preparing the talk break failed", e)
         log("⚠ couldn't prepare the talk break: ${e.javaClass.simpleName}")
         null
+    }
+
+    /** Where a prepared talk break actually ends, from its real numbers (for the log). */
+    private fun landing(s: Switch): String {
+        if (s.entry == "cold") return "cold link after the song ends"
+        val wayIn = if (s.entry == "outro") "comes in over the outro, " else ""
+        if (!s.pauseSongA || s.introS != null) {
+            val intoB = s.speechS - s.startBeforeEndS // seconds into the next song when he stops
+            if (intoB <= 0) return wayIn + "finishes ${secs(-intoB)} before the song ends"
+            val intro = s.introS
+            if (intro != null) {
+                if (kotlin.math.abs(intoB - intro) <= 2.5) return wayIn + "hits the post: next song's vocals at ${secs(intro)}"
+                if (intoB < intro) return wayIn + "stops ${secs(intro - intoB)} before the next song's vocals (intro plays on)"
+                return wayIn + "runs ${secs(intoB - intro)} over the next song's vocals"
+            }
+        }
+        return wayIn + "normal link (${s.note.ifEmpty { "next song starts under his last words" }})"
+    }
+
+    /**
+     * Is [b] (playing) the song [a] was prepared for? "same": the same id, or the same title (ignoring " - Radio
+     * Edit"-style suffixes and brackets), main artist and nearly the same length. "version": another copy or mix
+     * of it with a different length (other timings). null: a different song.
+     */
+    private fun matchSong(a: Track, b: Track): String? {
+        if (a.id == b.id) return "same"
+        fun base(t: Track) = t.name.replace(Regex("""\s+-\s+.*$|\s*[(\[].*?[)\]]"""), "").trim().lowercase()
+        if (base(a) != base(b) || a.mainArtist.lowercase() != b.mainArtist.lowercase()) return null
+        return if (kotlin.math.abs(a.durationMs - b.durationMs) <= 3000) "same" else "version"
     }
 
     private suspend fun prepareIdent(idents: Deferred<List<Pair<String, GeneratedAudio>>>, count: Int): Switch? {
@@ -596,11 +923,15 @@ class OnAir(
         }
         delay(maxOf(voiceAt - DIP_MS - SystemClock.elapsedRealtime(), 0))
 
-        // Measured just before he talks, so it's the music alone.
-        val choice = dipFor(settings.dropInLevel)
+        // Measured just before he talks, so it's the music alone. Nobody singing under him: only a light dip, with
+        // Spotify's own volume (Android's dip has one depth, too deep for an instrumental stretch).
+        val measured = dipFor(settings.dropInLevel)
+        val choice = if (plan.instrumental && measured.dip) {
+            DipChoice(true, INSTRUMENTAL_LEVEL, "no singing under him: light dip (${measured.note})")
+        } else measured
         log(choice.note)
         val volume = playback.volumePercent
-            ?.takeIf { settings.dropInDip == RJSettings.DIP_SPOTIFY && choice.dip }
+            ?.takeIf { (settings.dropInDip == RJSettings.DIP_SPOTIFY || plan.instrumental) && choice.dip }
             ?.let { SpotifyVolume(it, playback.deviceId) }
         log("🎙️ RJ (over the song): ${plan.pick.line}")
         status("🎙️ ${plan.pick.line}")
@@ -610,6 +941,7 @@ class OnAir(
                 !choice.dip -> voice.start(plan.audio, dip = false) // quiet passage: leave the music alone
                 volume != null && volume.fade(choice.spotifyLevel, DIP_MS, 3) ->
                     voice.start(plan.audio, dip = false) // Spotify's own volume is already down
+                plan.instrumental -> voice.start(plan.audio, dip = false) // Spotify won't take a light dip: none
                 else -> voice.start(plan.audio, dip = true, delayMs = DIP_MS) // Android dips Spotify, then he talks
             }
             while (playing.remainingMs() > -200) {
@@ -660,6 +992,14 @@ class OnAir(
         val db = RJ.meter.averageDb(MEASURE_MS)
             ?: return DipChoice(true, fullLevel, "music level: not measured (usual dip)")
         val level = "music level before the RJ: %.1f dB".format(Locale.US, db)
+        if (db <= METER_DEAD_DB) {
+            // Music doesn't measure as pure silence while it plays: the meter has lost the output (seen on Nov 13,
+            // -96 dB under a chorus, so the drop-in got no dip). Use the usual dip and re-attach the meter.
+            RJ.meter.stop()
+            val back = RJ.meter.start()
+            return DipChoice(true, fullLevel, "$level: the meter isn't hearing the music (usual dip; " +
+                if (back) "meter restarted)" else "meter couldn't restart)")
+        }
         if (!settings.dynamicDip && !forceDynamic) return DipChoice(true, fullLevel, "$level (usual dip; loudness-aware dips are off)")
         val loudness = ((db - QUIET_DB) / (LOUD_DB - QUIET_DB)).coerceIn(0.0, 1.0).toFloat() // 0 quiet … 1 loud
         return when {
@@ -743,7 +1083,11 @@ class OnAir(
             // so talk breaks and idents keep the usual dip for now.
             RJ.meter.averageDb(MEASURE_MS)?.let { this.log("music level before the RJ: %.1f dB (usual dip)".format(Locale.US, it)) }
             this.log("🎙️ RJ: ${s.line}")
-            val playing = voice.start(s.audio, channels = s.channels, boostDb = s.boostDb ?: settings.voiceBoostDb) // Spotify ducks via audio focus
+            // Nobody singing under him: a light dip with Spotify's own volume instead of Android's (deeper) one.
+            val light = if (s.instrumental) playback.volumePercent?.let { SpotifyVolume(it, deviceId) } else null
+            if (light != null && light.fade(INSTRUMENTAL_LEVEL, DIP_MS, 3)) this.log("no singing under him: light dip")
+            val playing = voice.start(s.audio, dip = !s.instrumental, channels = s.channels,
+                boostDb = s.boostDb ?: settings.voiceBoostDb) // otherwise Spotify ducks via audio focus
             log("RJ starts (%.1fs of speech); song A ends in %.1fs".format(Locale.US,
                 playing.remainingMs() / 1000.0, (songEnd - SystemClock.elapsedRealtime()) / 1000.0))
             try {
@@ -824,6 +1168,7 @@ class OnAir(
                 delay(holdDipMs) // keep the next song dipped a moment after the RJ's last word
             } finally {
                 playing.stop() // releases audio focus: Spotify comes back up smoothly
+                withContext(NonCancellable) { light?.fade(1f, RISE_MS, 6); light?.restore() }
                 log("dip released")
             }
             // Never leave the music stopped after the RJ is done.
@@ -887,12 +1232,12 @@ class OnAir(
         private const val END_MARGIN_S = 10.0 // a drop-in must finish at least this long before the song ends
 
         // Talk breaks and idents (phase4.py)
-        private const val TALK_OVER_A_S = 10.0 // talk break: how much of the ending song the RJ talks over (aim)
         private const val MIN_OVER_A_S = 2.0 // ...whatever his line's real length turns out to be
         private const val MAX_OVER_A_S = 25.0
         private const val MIN_INTRO_S = 1.5 // vocals sooner than this: a normal link instead
         private const val MAX_INTRO_S = 25.0 // treat longer instrumental intros as "talk over the first 25 s"
         private const val IDENT_OVER_A_S = 3.5 // station ident: start this long before the song ends (songs often fade out)
+        private const val COLD_START_S = 1.0 // cold link: start this long before song A's end (it's paused just before)
         private const val NEWS_OVER_A_S = 1.5 // a bulletin starts just before song A ends (then it pauses)...
         private const val NEWS_OVERLAP_MS = 1000L // ...and song B comes in under the outro jingle's ring-out
         private const val JINGLE_OVER_A_S = 1.5 // jingle: start just before song A ends (then it pauses)...
@@ -908,7 +1253,11 @@ class OnAir(
         // the listener wanted those dipped. Only near-silence (fade-outs, soft intros) goes undipped now.
         private const val LOUD_DB = -42.0 // at or above: the usual dip
         private const val QUIET_DB = -50.0 // at or below: no dip
+        private const val METER_DEAD_DB = -80.0 // at or below while music plays: the meter has lost the output
         private const val LATE_S = 2.0 // a talk break this late can't hit the post any more
+        // Over a part with no singing (an intro, an outro, an instrumental gap): only a light dip, as a fraction of the
+        // listener's Spotify volume (user: the usual dip there was too much). Built in, not a setting.
+        private const val INSTRUMENTAL_LEVEL = 0.9f
 
         // Test mode (the PC's --jump)
         private const val JUMP_LEAD_S = 8.0 // land this long before a drop-in, talk break or ident

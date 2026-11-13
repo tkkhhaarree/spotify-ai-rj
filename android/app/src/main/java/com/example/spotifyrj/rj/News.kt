@@ -21,7 +21,8 @@ import java.util.Locale
  * News bulletins (Backstage Bulletin / Neon News): real, recent music and celebrity news plus the weather,
  * in the host's own words, wrapped in the bulletin's jingles. Port of rj/news.py.
  *
- * - General news: the station's RSS feeds (last 7 days).
+ * - General news: the station's RSS feeds (last 7 days), plus world news feeds for every station ([WORLD_FEEDS],
+ *   last 2 days): globally relevant headlines, so a bulletin isn't only about music.
  * - Up to one story about the next song's artist: Claude's web search; each story's date is checked here
  *   against the search result's page age (last 14 days).
  * - Weather: Open-Meteo for the city in Settings.
@@ -32,10 +33,12 @@ class News(private val writer: RJWriter, private val voice: RJVoice, private val
     data class Item(
         val id: String, val source: String, val headline: String, val facts: String,
         val date: ZonedDateTime?, val url: String, val artist: String? = null,
+        val world: Boolean = false, // from a world news feed (not music)
     ) {
         fun forPrompt(): String {
             val day = date?.format(DateTimeFormatter.ISO_LOCAL_DATE) ?: "date unknown"
-            return "[$id] $source, $day${artist?.let { " [about $it]" } ?: ""}: $headline. $facts"
+            return "[$id] $source, $day${artist?.let { " [about $it]" } ?: ""}${if (world) " [world news]" else ""}: " +
+                "$headline. $facts"
         }
     }
 
@@ -56,11 +59,15 @@ class News(private val writer: RJWriter, private val voice: RJVoice, private val
         android.text.Html.fromHtml(text.orEmpty(), android.text.Html.FROM_HTML_MODE_LEGACY).toString()
             .replace(Regex("\\s+"), " ").trim()
 
-    /** Recent headlines from this station's feeds; feeds that fail are skipped. */
+    /** Recent headlines from this station's feeds and the world news feeds; feeds that fail are skipped. */
     fun feedItems(hostKey: String, maxPerFeed: Int = 8): List<Item> {
         val now = ZonedDateTime.now()
         val items = mutableListOf<Item>()
-        for ((source, url) in FEEDS[hostKey].orEmpty()) { // a station without feeds has no general news
+        val feeds = FEEDS[hostKey].orEmpty().map { Triple(it.key, it.value, false) } +
+            WORLD_FEEDS.map { Triple(it.key, it.value, true) }
+        for ((source, url, world) in feeds) {
+            val limit = if (world) WORLD_MAX_PER_FEED else maxPerFeed
+            val maxAge = if (world) WORLD_MAX_AGE else FEED_MAX_AGE
             val xml = try {
                 get(url)
             } catch (e: Exception) {
@@ -72,7 +79,7 @@ class News(private val writer: RJWriter, private val voice: RJVoice, private val
                 var field: String? = null
                 val values = mutableMapOf<String, String>()
                 var count = 0
-                while (parser.next() != XmlPullParser.END_DOCUMENT && count < maxPerFeed) {
+                while (parser.next() != XmlPullParser.END_DOCUMENT && count < limit) {
                     when (parser.eventType) {
                         XmlPullParser.START_TAG -> when {
                             parser.name == "item" -> { inItem = true; values.clear() }
@@ -88,9 +95,9 @@ class News(private val writer: RJWriter, private val voice: RJVoice, private val
                                 val date = runCatching {
                                     ZonedDateTime.parse(values["pubDate"]?.trim(), DateTimeFormatter.RFC_1123_DATE_TIME)
                                 }.getOrNull()
-                                if (title.isNotEmpty() && (date == null || Duration.between(date, now) <= FEED_MAX_AGE)) {
+                                if (title.isNotEmpty() && (date == null || Duration.between(date, now) <= maxAge)) {
                                     items += Item("r${items.size + 1}", source, title, clean(values["description"]).take(400),
-                                        date, values["link"]?.trim().orEmpty())
+                                        date, values["link"]?.trim().orEmpty(), world = world)
                                     count++
                                 }
                             }
@@ -241,6 +248,15 @@ class News(private val writer: RJWriter, private val voice: RJVoice, private val
             ),
         )
         val FEED_MAX_AGE: Duration = Duration.ofDays(7)
+
+        /** Globally relevant news for every station (NPR left out: mostly US politics; BBC Science: mostly UK-local). */
+        val WORLD_FEEDS = mapOf(
+            "BBC News" to "https://feeds.bbci.co.uk/news/world/rss.xml",
+            "BBC News (technology)" to "https://feeds.bbci.co.uk/news/technology/rss.xml",
+            "The Guardian" to "https://www.theguardian.com/world/rss",
+        )
+        const val WORLD_MAX_PER_FEED = 6
+        val WORLD_MAX_AGE: Duration = Duration.ofDays(2) // world news goes stale faster than music news
         const val SEARCH_MAX_DAYS = 14L
         const val JINGLE_GAIN = 0.65 // like the station jingles: mastered loud, brought into line with the voice
         const val GAP_S = 0.25 // breath between a jingle and the voice

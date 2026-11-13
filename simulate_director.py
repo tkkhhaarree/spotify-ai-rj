@@ -35,15 +35,18 @@ def fetch(t: dict):
     return lyrics.fetch(t["name"], t["artists"][0]["name"], t["album"]["name"], t["duration_ms"] / 1000, t["id"])
 
 
-def write_line(writer: RJWriter, cur: dict, nxt: dict, brief: dict, before_break: bool = False) -> str:
+def write_line(writer: RJWriter, cur: dict, nxt: dict, brief: dict, before_break: bool = False,
+               before: list[str] = (), after: list[str] = ()) -> str:
+    """[before]/[after]: ids of the songs around [cur] (to guess whether an unknown track is instrumental)."""
     """What the host says for this brief (text only), with a note on how it was placed."""
     length, angle, entry, tail = brief["length"], brief["angle"], brief["entry"] or "over_end", brief["outro_s"]
     duration = cur["duration_ms"] / 1000
     if brief["kind"] == "drop_in":
         lines, _ = fetch(cur)
         window = drop_in_window(duration, 0.0, phase4.DIRECTOR_MIN_DROP_IN_S, before_break)
-        excerpt = lyrics.excerpt_from(lines, duration, max(window[0] - 20, 0))
-        plan = writer.plan_drop_in(cur, nxt, excerpt, length=length, angle=angle, window=window)
+        instr = None if lines else lyrics.instrumental(cur["id"], list(before), list(after))
+        excerpt = lyrics.excerpt_from(lines, duration, max(window[0] - 20, 0)) if lines else ""
+        plan = writer.plan_drop_in(cur, nxt, excerpt, length=length, angle=angle, window=window, instrumental=instr)
         if plan["drop_in"] or before_break:
             if not plan["drop_in"]:
                 return f"[no drop-in spot: {plan['reason']}]"
@@ -56,9 +59,15 @@ def write_line(writer: RJWriter, cur: dict, nxt: dict, brief: dict, before_break
     nxt_lines, _ = fetch(nxt)
     intro = lyrics.first_vocal(nxt_lines, nxt["name"], nxt["artists"][0]["name"]) if nxt_lines else None
     intro = min(intro, phase4.MAX_INTRO_S) if intro is not None and intro >= 1.5 else None
+    next_instr = lyrics.instrumental(nxt["id"], [*before, cur["id"]], list(after)[1:])
+    if intro is None and next_instr:
+        intro = phase4.MAX_INTRO_S  # over the beat into an instrumental track
     if entry == "outro":
         length, _ = outro_plan(length, tail, intro)
-    line = writer.write_link(cur, nxt, intro_s=intro, length=length, angle=angle, entry=entry, tail_s=tail)
+    line = writer.write_link(cur, nxt, intro_s=intro, length=length, angle=angle, entry=entry, tail_s=tail,
+                             next_instrumental=bool(next_instr) and intro == phase4.MAX_INTRO_S)
+    if next_instr and intro == phase4.MAX_INTRO_S and entry == "over_end":
+        return f"{note}[over the beat into the next track: {next_instr}] {line}"
     if entry == "cold":
         post = "cold link after the song ends"
     elif entry == "outro":
@@ -95,6 +104,7 @@ def main() -> None:
           + (", with the host's lines" if with_lines else "") + "\n")
 
     kinds, sizes, entries = [], [], []
+    ids = [t["id"] for t in tracks]
     for i in range(count):
         cur, nxt = tracks[i], tracks[i + 1]
         cur_lines, _ = fetch(cur)
@@ -118,13 +128,14 @@ def main() -> None:
                 try:
                     said = write_line(writer, cur, nxt, {"kind": "drop_in", "length": brief["extra"]["length"],
                                                          "angle": brief["extra"]["angle"], "entry": None,
-                                                         "outro_s": None}, before_break=True)
+                                                         "outro_s": None}, before_break=True,
+                                       before=ids[max(i - 3, 0):i], after=ids[i + 1:])
                     print(f"    🎙️  {said}")
                 except Exception as e:
                     print(f"    (couldn't write the drop-in: {type(e).__name__}: {e})")
         if with_lines and brief["length"]:
             try:
-                said = write_line(writer, cur, nxt, brief)
+                said = write_line(writer, cur, nxt, brief, before=ids[max(i - 3, 0):i], after=ids[i + 1:])
                 words = len(said.split("] ")[-1].split())
                 print(f"    🎙️  {said}  (~{words / station.WORDS_PER_SECOND:.0f}s)")
             except Exception as e:

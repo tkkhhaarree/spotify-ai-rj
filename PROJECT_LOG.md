@@ -10,10 +10,12 @@ does. Built for fun and to learn how AI voice applications work. The quick overv
 2. Learn how AI voice applications work: LLMs for the script, text-to-speech, voice design, timing and latency,
    and running models on a phone.
 
-**Where it stands (Nov 10, 2026):** three hosts on three stations, on the PC and on an Android phone. On the PC, the
-program director now decides each break's length (one-liner to 25 s), its angle, where a talk break comes in
-(over the end, over the outro, or a cold link), drop-ins anywhere in the song and now and then two moments in one
-song, and everything is prepared one song ahead. The phone still has the earlier director; porting is next.
+**Where it stands (Nov 13, 2026):** three hosts on three stations, on the PC and on an Android phone, both running the
+same show. The program director decides each break's length (one-liner to 25 s), its angle, where a talk break
+comes in (over the end, over the outro, or a cold link), drop-ins anywhere in the song and now and then two moments
+in one song; everything is prepared one song ahead. The RJ talks to the listener rather than about the lyrics, the
+music dips only lightly when nobody is singing, news includes world stories, and instrumental (trance/electronic)
+tracks get talk over the beat.
 The hosts:
 - **RJ Mike** on Midnight Amp 98.8 (classic rock),
 - **Roxy** on Neon 101.5 (pop),
@@ -110,11 +112,12 @@ it also writes a brief for each break (code checks every part of it):
 - [x] News bulletins with weather.
 - [x] The LLM program director.
 - [x] TTS experiments: voice blends and pitch, and fp32 vs fp16 vs int8 (int8 turned out slower on this phone).
-- [x] A smarter director (PC): lengths, angles, AI-picked spots (drop-ins anywhere, outro and cold entries), two
-  moments in one song, one song ahead.
+- [x] A smarter director: lengths, angles, AI-picked spots (drop-ins anywhere, outro and cold entries), two
+  moments in one song, one song ahead (PC Nov 10, phone Nov 11).
+- [x] No lyric commentary, light dips over instrumental parts, world news, instrumental tracks (Nov 11–13).
 
 **Ideas for next:**
-- [ ] Port the smarter director to the phone (`Director.kt`, `Prompts.kt`, `RJWriter.kt`, `OnAir.kt`, `Lyrics.kt`).
+- [ ] Long single-track mixes (an hour-long set as one track): timed spots every 8–12 minutes.
 - [ ] Remember what the host said across runs (jokes come back the next day).
 - [ ] Lowrider 104.7: G-funk station jingles, a news bulletin with a name, and hip hop news feeds.
 - [ ] Parody ad breaks, and call-ins from "listeners" in other Kokoro voices.
@@ -818,3 +821,77 @@ What this project taught, in short. The progress log above has the measurements.
   of GTA hosts, with no copied lines.
 - **Voice cloning comes later,** and only with a voice we have rights to (your own).
 - **Personal use only:** API keys stay in `.env`; the phone APK has the key compiled in, so it isn't shared.
+
+### 2026-11-11: The phone gets the smarter director; no lyric commentary; light dips over instrumental parts
+- **Phone port** of the Nov 10 PC work: the brief (length, angle, entry, extra drop-in), drop-ins anywhere, outro and cold
+  entries, one song ahead (with the copy-swap matching and dropped lines leaving the host's memory), the length rules, the
+  station name 1 in 5, and the line cleanups. Phone limits stay its own (a talk break needs 100 s, a drop-in 45 s; news
+  prepared during the song before). Unit tests now check the port against PC values (`ShowLogicTest`, fed by a parity JSON
+  made from the Python code): song maps, where the singing ends, break sizing, drop-in windows, line cleanup.
+- **Settings text** updated (nothing removed): "Prepare talk breaks" is now the fallback when nothing was prepared ahead;
+  the director's description lists what it now decides.
+- **User, listening on the phone:** lines about the song itself ("4 scandalous in a row", "we're coming into the part
+  with many 'right'" in Only Girl). Cause: the RJ sees timed lyrics for timing, and the director's angles said things like
+  "over the chant, a quip about the chant".
+  - **Fix (PC + phone):** a shared rule: the lyrics are only for timing; never count, describe, narrate or quote them.
+    Angles now have a type (fact, story, listener, life, era, tease, callback, title_play); code allows no type twice
+    in a row and a title play at most once in 5 (the schema's enum leaves the others out). A drop-in line that repeats 4+
+    words in a row from the lyrics gets one rewrite, else no drop-in (`quotes_lyrics`).
+  - Dry run (Roxy): "I've been standing in front of my wardrobe for forty minutes, so I'm in no position to judge"
+    (Should I Stay or Should I Go); "1984 promised us robots, and we got group chats".
+- **User: the dip over music with no singing should be very light, built in (no setting).** `lyrics.singing_between`
+  checks the timed lyrics under the RJ; a drop-in over no singing, or a talk break over song A's vocal-free end and song
+  B's intro, dips Spotify only to 90% (`INSTRUMENTAL_DUCK` / `INSTRUMENTAL_LEVEL`). On the phone that's Spotify's own
+  volume instead of Android's audio-focus duck (one fixed, deeper depth); if Spotify won't take volume changes, no dip.
+  Normal and cold links keep the usual behaviour.
+
+### 2026-11-11/13: A listening run, its fixes, and world news
+- **PC `--jump` run with Roxy (Nov 11, 20:51–21:09, 18 songs):** the lyric-commentary fix held ("My entire adult education
+  was learning to stay up this late and still function. Top marks, no certificate."; one slip: "Third time she's
+  asked..."). The light dip ran on 4 of 6 talk breaks, all over the next song's intro, none wrong. Every song after the
+  first was prepared ahead; the West End Girls remaster swap was re-timed. 4 of 6 talk breaks were standard length.
+  - **Run end:** the music stopped after a jingle at ~21:09 ("this device doesn't allow volume control", then nothing
+    until "Spotify unreachable" at 21:23), and the scheduled 21:20 pause never fired. Most likely the PC went to sleep
+    (not confirmed).
+  - **Found:** the director misread its memory five times ("the host just dropped in over this song" about the song
+    before): lines read "- A -> B: drop-in". "takes its sweet time" came up in three intros. The bulletin ran 75 s.
+- **Fixes (PC + phone):**
+  - **Director memory spelled out:** "- A: drop-in (one-liner) (then B)", and the prompt says a drop-in was over that
+    song and a talk break or ID was at its end, and that the song being decided isn't in the list yet.
+  - **Verbal tics found in code:** `repeated_phrases()` finds three-word phrases in two or more of the host's recent
+    lines (not mostly common words, not the station name or taglines) and the next line is told to avoid them.
+  - **Bulletin cap:** at most 170 words in all parts.
+- **World news (user, Nov 13): not only songs and artists, also globally relevant news.** `WORLD_FEEDS` for every station
+  (BBC News world, BBC News technology, The Guardian world; NPR left out as mostly US politics, BBC Science as mostly
+  UK-local), last 2 days, 6 per feed, marked "[world news]". The guide asks for often one world story people anywhere
+  would care about (major events, science, space, tech, global sport or culture; no local or routine politics, crime or
+  minor stories), and a calm, joke-free register for serious news. Test bulletin: the Jensen Huang Congress story
+  ("alleged" kept), then Dolly Parton's last vocal on a U2 song, then Ryan Seacrest's spray tan; 168 words.
+
+### 2026-11-13: Phone listening session, the meter fix, and LRCLIB on trance
+- **Phone session (14:41–15:05):** one ahead worked on the phone (Scandalous's talk break voiced in 23.4 s during the song
+  before; Work's drop-in ready as the song began); angles stayed off the lyrics. The USB link dropped for ~15 min and the
+  phone's 256 KB log buffer (filled by the loudness meter's native AudioEffect lines, ~10/s) lost those lines: raised to
+  16 MB with `adb logcat -G 16M`. The phone's logcat also ignored `-s SpotifyRJ:I` filters; grep on the PC instead.
+- **Meter bug:** a drop-in measured -96.0 dB (the Visualizer's silence value) under a chorus and got no dip: the meter had
+  lost the output. **Fix:** at -80 dB or below while music plays, the show uses the usual dip and restarts the meter
+  (`METER_DEAD_DB` in OnAir.dipFor).
+- **User question: long single-track mixes and electronic music.** One moment per Spotify track, drop-ins need timed lyrics,
+  and podcasts (episodes) are skipped. Without lyrics, talk breaks are always normal links (song A paused) with the usual
+  dip, and no drop-ins.
+- **LRCLIB coverage of "Golden Era Trance Anthems" (30 tracks):** 10 marked instrumental (Adagio for Strings, Out Of The
+  Blue, Carte Blanche, Duality...), 10 not found at all (lesser-known tracks and remixes), 6 synced (vocal trance: Better
+  Off Alone, Adelante, Silence), 2 plain lyrics only, 2 another version only. LRCLIB's `instrumental` flag isn't used yet.
+- **Instrumental tracks (user: regular talk breaks as the fallback, and guess from 3 songs up and 3 down):**
+  - **Kinds:** each lyrics lookup now records the track's kind in `cache/lyrics/<id>.kind` (synced, plain, instrumental,
+    none), using LRCLIB's `instrumental` flag; the lines cache format is unchanged, and entries cached as "none" before
+    kinds existed are looked up once more. Same on the phone.
+  - **`instrumental(track, before, after)`:** marked instrumental; or, for a track LRCLIB doesn't know, at least 3 of the 3
+    songs before and 3 after with a known kind and two thirds or more of them instrumental. Otherwise: regular behaviour.
+    On "Golden Era Trance Anthems": 10 marked, 2 guessed (Ground State 3/4, Firefly 2/3); mixed vocal/instrumental
+    stretches stay on the fallback (Medusa: 3 of 5).
+  - **What changes for an instrumental track:** drop-ins are possible (no lyrics: a 15–25 s stretch well into the track,
+    light dip); a talk break into an instrumental next track runs over the beat (no pause; the next track's "intro" is the
+    25 s cap); the director is told the song is instrumental. The PC prefetches the next 3 songs' lyrics so the guess has
+    them. Dry run: "Now System F with Out Of The Blue, no words at all, just a beat-driven rush. Don't think, just ride it."
+    over the beat; a drop-in at 1:44 of Out Of The Blue. Unknown tracks: regular talk breaks (normal links).

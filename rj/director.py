@@ -32,6 +32,8 @@ TIMEOUT_S = 20  # longer than this and the song gets the format clock's pick ins
 # just the usual "over the end", and a much longer one is likely a solo or a jam, not something to talk over.
 OUTRO_MIN_S, OUTRO_MAX_S = 6, 30
 OUTRO_AFTER_VOCALS_S = 0.5  # come in this long after the last sung line ends
+ANGLE_TYPES = ["fact", "story", "listener", "life", "era", "tease", "callback", "title_play"]
+TITLE_PLAY_EVERY = 5  # a play on the song's title at most once in this many angles
 
 _prefetcher = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 
@@ -66,6 +68,8 @@ class Director:
         self.min_drop_in_s = min_drop_in_s
         self.history: list[str] = []
         self.last_extra = False  # the last song had two moments (no two such songs in a row)
+        self.angle_types: list[str] = []  # the kinds of angle used recently, newest last
+        self.played: list[str] = []  # ids of the songs decided before this one, newest last (for guessing instrumentals)
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 
     def decide(self, track: dict, queue: list[dict], progress_s: float) -> dict:
@@ -80,9 +84,17 @@ class Director:
             kind = self.clock.next()
             brief = self._brief(kind, f"format clock (director unavailable: {type(e).__name__})")
         self.lengths.note(brief["length"], brief["kind"])
+        self.played = (self.played + [track["id"]])[-lyrics.NEIGHBOURS:]
         self.last_extra = bool(brief.get("extra"))
+        self.angle_types = (self.angle_types + brief.get("angle_types", []))[-TITLE_PLAY_EVERY:]
         self._remember(track, queue[0] if queue else None, brief)
         return brief
+
+    def _allowed_angle_types(self) -> list[str]:
+        """No kind of angle twice in a row, and a play on the title at most once in TITLE_PLAY_EVERY angles (left
+        free, the director kept building lines on the song's hook)."""
+        last = self.angle_types[-1] if self.angle_types else None
+        return [t for t in ANGLE_TYPES if t != last and not (t == "title_play" and "title_play" in self.angle_types)]
 
     def forget_last(self) -> None:
         """The last decision was for a song that didn't play after all (decided ahead, then another came on)."""
@@ -90,13 +102,15 @@ class Director:
             self.history.pop()
 
     def _remember(self, track: dict, upcoming: dict | None, brief: dict) -> None:
-        to = f" -> {upcoming['name']}" if upcoming else ""
         length = f" ({brief['length'].replace('_', '-')})" if brief["length"] else ""
         if brief.get("entry") and brief["entry"] != "over_end":
             length += f", {brief['entry']} entry"
         if brief.get("extra"):
             length += f" + a drop-in ({brief['extra']['length'].replace('_', '-')}) earlier in the song"
-        self.history = (self.history + [f"- {track['name']}{to}: {LABELS[brief['kind']]}{length}"])[-6:]
+        # Spelled out which song got what: "- A -> B: drop-in" read as B having had the drop-in (the director said
+        # "the host just dropped in over this song" five times in one run).
+        then = f" (then {upcoming['name']})" if upcoming else ""
+        self.history = (self.history + [f"- {track['name']}: {LABELS[brief['kind']]}{length}{then}"])[-6:]
 
     def _brief(self, kind: str, why: str) -> dict:
         return {"kind": kind, "length": self.lengths.pick(kind), "angle": None,
@@ -118,7 +132,10 @@ class Director:
         if upcoming and duration - progress_s >= self.min_talk_break_s:
             feasible.append("talk_break")
         window = drop_in_window(duration, progress_s, self.min_drop_in_s)
-        if lines and window[1] - window[0] >= 8:
+        after = [t["id"] for t in queue]
+        instr = lyrics.instrumental(track["id"], self.played, after)  # no vocals: a drop-in can go anywhere
+        next_instr = lyrics.instrumental(upcoming["id"], self.played + [track["id"]], after[1:]) if upcoming else None
+        if (lines or instr) and window[1] - window[0] >= 8:
             feasible.append("drop_in")
         entries = ["over_end", "cold"]
         tail = outro_tail(track, lines)
@@ -145,15 +162,19 @@ class Director:
         # Two moments (a drop-in as well as a talk break / station ID): if there's room before the ending.
         before = drop_in_window(duration, progress_s, self.min_drop_in_s, before_break=True)
         # (the extra drop-in's window, when it's possible: the director is told where it must end)
-        extra_ok = before if (bool(lines) and before[1] - before[0] >= 8 and not self.last_extra
+        extra_ok = before if (bool(lines or instr) and before[1] - before[0] >= 8 and not self.last_extra
                     and bool({"talk_break", "station_id"} & set(options))) else None
         start = max(window[0] - 20, 0)  # a little before the earliest drop-in, to show a hook coming round
         excerpt = lyrics.excerpt_from(lines, duration, start) if lines else None
         shape = lyrics.shape(lines, duration, track["name"], track["artists"][0]["name"]) if lines else None
+        if instr:
+            shape = f"instrumental, no vocals ({instr})"
         d = self.writer.choose_moment(track, upcoming, excerpt, _intro(upcoming, up_lines), up_lines is not None,
                                       self.history, bag=bag, options=options, ahead=ahead, borrowed=borrowed,
                                       lengths={k: self.lengths.allowed(k) for k in ("talk_break", "drop_in")},
-                                      song_shape=shape, lyrics_from=start, entries=entries, extra_ok=extra_ok)
+                                      song_shape=shape, lyrics_from=start, entries=entries, extra_ok=extra_ok,
+                                      angle_types=self._allowed_angle_types(), instrumental=instr,
+                                      next_instrumental=next_instr)
         kind = d["choice"]
         length = self.lengths.fit(kind, d["length"])  # None for straight / station ID
         why = d["reason"]
@@ -166,5 +187,7 @@ class Director:
         if extra_ok and kind in ("talk_break", "station_id") and d["also_drop_in"]:
             extra = {"length": d["drop_in_length"] if d["drop_in_length"] in ("one_liner", "short") else "short",
                      "angle": d["drop_in_angle"].strip() or None}
+        used = [t for t, ok in ((d["angle_type"], length), (d["drop_in_angle_type"], extra)) if ok and t != "none"]
         return {"kind": kind, "length": length, "angle": (d["angle"].strip() or None) if length else None,
-                "entry": entry, "outro_s": tail if entry == "outro" else None, "extra": extra, "why": why}
+                "entry": entry, "outro_s": tail if entry == "outro" else None, "extra": extra, "why": why,
+                "angle_types": used}
