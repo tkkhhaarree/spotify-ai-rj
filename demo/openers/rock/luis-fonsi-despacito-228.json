@@ -1,0 +1,31 @@
+{
+ "brief": {
+  "kind": "drop_in",
+  "length": "standard",
+  "angle": "the first time you speak in this show: say hello and welcome the listener in",
+  "entry": null,
+  "outro_s": null,
+  "extra": null,
+  "why": "First song of the show: the host says hello over it, then it plays straight into the next one."
+ },
+ "drop": {
+  "moment": "The 'pasito a pasito, suave suavecito' groove section in the second half, a rhythmic vamp after the pre-chorus build, running from roughly 2:08 to 2:27 before the chorus returns.",
+  "reason": "It's a steady repeating groove with no big story or solo, so talking over it fits. Letting it go round once before coming in keeps it natural, and the line wraps up before the next chorus kicks in.",
+  "drop_in": true,
+  "moment_start_seconds": 128.0,
+  "moment_end_seconds": 147.0,
+  "start_seconds": 133.0,
+  "line": "Well hello, and welcome in, friend. Pull up a seat, it's just you and me. This is Midnight Amp, ninety-eight point eight, loud after dark. Take it slow, no one ever got a medal for rushing.",
+  "plan_s": 3.820548199932091,
+  "speech": 11.093333333333334,
+  "claude_start": 133.0,
+  "timing_note": "",
+  "instrumental": false
+ },
+ "seconds": 11.093333333333334,
+ "writer": {
+  "lines_said": 2,
+  "station_ids_given": 1,
+  "taglines_used": 1
+ }
+}

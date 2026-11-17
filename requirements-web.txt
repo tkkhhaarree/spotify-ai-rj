@@ -1,0 +1,9 @@
+# The web demo's backend (web/server.py) on a server: no sound card, so no sounddevice.
+anthropic==1.13.0
+fastapi==0.115.12
+uvicorn==0.34.2
+kokoro-onnx==0.4.7
+soundfile==0.14.0
+spotipy==2.26.0
+python-dotenv==1.2.4
+requests==2.34.2

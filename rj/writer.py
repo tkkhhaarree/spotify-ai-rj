@@ -192,12 +192,14 @@ class RJWriter:
         self.lines_said = 0  # everything he's asked to say counts: switchovers and drop-ins
         self.station_ids_given = 0
         self.taglines_used = 0
+        # The listener's local time (the web demo's server runs on UTC; it sets this from the visitor's clock).
+        self.now = datetime.now
 
     # ── Shared per-request instructions ──────────────────────────────────────
 
     def _time_instruction(self, on_air_in_s: float = 0.0) -> str:
         """[on_air_in_s]: how far from now the line will be heard, so a time check fits the moment it airs."""
-        now = datetime.now() + timedelta(seconds=max(on_air_in_s, 0.0))
+        now = self.now() + timedelta(seconds=max(on_air_in_s, 0.0))
         if self.lines_said % station.TIME_CHECK_EVERY == 0:
             return prompts.TIME_CHECK.format(now=now, spoken=spoken_time(now), part_of_day=_part_of_day(now.hour))
         return prompts.PART_OF_DAY.format(now=now, part_of_day=_part_of_day(now.hour))
@@ -280,7 +282,7 @@ class RJWriter:
         system = prompts.DIRECTOR_SYSTEM.format(station=s.name, frequency=s.frequency, format=s.format,
                                                rj_name=self.host.rj_name)
         duration = current["duration_ms"] / 1000
-        now = datetime.now()
+        now = self.now()
         parts = [prompts.DIRECTOR_NOW.format(now=now, part_of_day=_part_of_day(now.hour)),
                  prompts.DIRECTOR_CURRENT.format(current=_describe(current), duration=duration)]
         if song_shape:

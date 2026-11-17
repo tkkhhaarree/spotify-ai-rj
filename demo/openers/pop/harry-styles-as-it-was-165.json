@@ -1,0 +1,31 @@
+{
+ "brief": {
+  "kind": "drop_in",
+  "length": "standard",
+  "angle": "the first time you speak in this show: say hello and welcome the listener in",
+  "entry": null,
+  "outro_s": null,
+  "extra": null,
+  "why": "First song of the show: the host says hello over it, then it plays straight into the next one."
+ },
+ "drop": {
+  "moment": "The second 'As it was' refrain after the second chorus, where the repeated 'As it was' section rolls on for a few bars (1:55 to 2:04) before the final verse bit kicks in. It's a steady groove with the chorus tag cycling.",
+  "reason": "The post-chorus 'As it was' tag is a repeating, driving groove with no story, making it safe to talk over. It sits well within the allowed window, and talking from about 1:56 lets me finish before the final verse at 2:04. It's a short window, so I keep the line within what fits, though a bit tight.",
+  "drop_in": true,
+  "moment_start_seconds": 115.4,
+  "moment_end_seconds": 124.0,
+  "start_seconds": 117.9,
+  "line": "Hello, and welcome in, you've found one-oh-one point five, Neon. I'm Roxy, part hostess, part glitter spill. Shoes off, volume up, make yourself at home. After-hours pop.",
+  "plan_s": 4.084181799902581,
+  "speech": 9.374333333333333,
+  "claude_start": 117.5,
+  "timing_note": "moved later to let the moment land; runs 3.3s past the moment",
+  "instrumental": false
+ },
+ "seconds": 9.374333333333333,
+ "writer": {
+  "lines_said": 2,
+  "station_ids_given": 1,
+  "taglines_used": 1
+ }
+}

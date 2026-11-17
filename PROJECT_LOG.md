@@ -753,6 +753,12 @@ it also writes a brief for each break (code checks every part of it):
     run; on the PC the weather is Beverly Hills (no `RJ_WEATHER_CITY` in `.env`; the phone uses Pune).
 - **Next:** a live listen on the PC (`--jump` reaches outro entries early too), then port to the phone
   (`Director.kt`, `Prompts.kt`, `RJWriter.kt`, `OnAir.kt`, `Lyrics.kt`).
+- **Web demo for recruiters (Nov 15–17):** a live version in the browser, since Spotify can't be used publicly.
+  - **How it works:** 10 MP3s from the user's own collection (not in git), shuffle and drag-to-reorder, all three hosts, Sonnet 5.5. The browser plays the songs and runs the show; the server (`web/server.py`, reusing `rj/`) writes, voices and serves them. The openers (the first line over each song) are made ahead (`web/make_openers.py`).
+  - **Server:** Cloud Run `ai-rj` in Mumbai (2 vCPU / 2 GB, scale to zero, max 1 instance). The Anthropic key is in Secret Manager, and the ~$5 prepaid Anthropic balance is the cost cap.
+  - **Keep-warm:** a Cloud Scheduler ping every 10 minutes. Waking from cold takes 35–55s (loading the voice model), and the logs showed the pings keep it awake almost all the time, at about 3% of Cloud Run's free CPU allowance.
+  - **Address:** the page itself is on Firebase Hosting at **https://ai-rj-demo.web.app** (free; the page is 69 KB), calling the Cloud Run server directly. Not through a Firebase rewrite, which would count the songs against Firebase's 360 MB/day free transfer and cut requests off at 60s.
+  - **Cost at 10–15 visits a month:** song streaming from Mumbai is about $0.05–0.25 a month (no free egress outside North America); Claude's lines are the main cost.
 
 ## 8. Learning notes (AI/ML voice)
 

@@ -1,0 +1,31 @@
+{
+ "brief": {
+  "kind": "drop_in",
+  "length": "standard",
+  "angle": "the first time you speak in this show: say hello and welcome the listener in",
+  "entry": null,
+  "outro_s": null,
+  "extra": null,
+  "why": "First song of the show: the host says hello over it, then it plays straight into the next one."
+ },
+ "drop": {
+  "moment": "The instrumental groove after the second chorus, around 2:44 to 2:57, with the synth pulse driving on and only a short 'hey hey hey' chant, before the final chorus returns.",
+  "reason": "The song has a long instrumental stretch here where the synths keep pulsing, so talking over it won't step on a verse or the big chorus. It's also a good spot for a hello, but the stretch is short (about 13s), so I'll keep the line at the lower end of the length and finish before the final chorus at 3:04.",
+  "drop_in": true,
+  "moment_start_seconds": 160.7,
+  "moment_end_seconds": 184.0,
+  "start_seconds": 164.5,
+  "line": "Hello, you, and welcome in! I'm Roxy, your slightly overexcited host with questionable shoes and a very strong opinion about pop. Get comfy, stay a while, you're tuned to Neon one-oh-one point five. After-hours pop.",
+  "plan_s": 3.7008723999606445,
+  "speech": 12.0205,
+  "claude_start": 164.5,
+  "timing_note": "",
+  "instrumental": true
+ },
+ "seconds": 12.0205,
+ "writer": {
+  "lines_said": 2,
+  "station_ids_given": 1,
+  "taglines_used": 1
+ }
+}

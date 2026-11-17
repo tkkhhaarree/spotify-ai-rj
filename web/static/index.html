@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI RJ: a live radio show</title>
+  <meta name="description" content="An AI radio host that talks between and over the songs like a real RJ: a program director picks the moments, Claude writes the lines, Kokoro voices them, live.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0d12'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%23ffb547'/%3E%3Cpath d='M10 10a8.5 8.5 0 0 0 0 12M22 10a8.5 8.5 0 0 1 0 12' fill='none' stroke='%23ffb547' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
+  <script src="config.js"></script>
+</head>
+<body data-host="pop">
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <header class="top">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="4"/><path d="M9 9a10 10 0 0 0 0 14M23 9a10 10 0 0 1 0 14M5 5a15.5 15.5 0 0 0 0 22M27 5a15.5 15.5 0 0 1 0 22"/></svg>
+      </div>
+      <div>
+        <h1>AI RJ</h1>
+        <p class="tagline">Pick a RJ and press start. An AI radio jockey talks between and over these songs like a real RJ:
+          every line is written by Claude and voiced live while the music plays, so no two shows are the same.</p>
+        <p class="byline">Built by <strong>Tarun Khare</strong></p>
+      </div>
+    </div>
+    <div class="top-links">
+      <button class="link-btn" id="howBtn" type="button">How it works</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Now playing -->
+    <section class="card studio" aria-label="Now playing">
+      <div class="studio-head">
+        <div class="station">
+          <span class="station-name" id="stationName">Neon</span>
+          <span class="station-freq" id="stationFreq">101.5 FM</span>
+        </div>
+        <div class="on-air" id="onAir" aria-live="polite"><span class="dot"></span>ON AIR</div>
+      </div>
+
+      <div class="now">
+        <div class="art" id="art" aria-hidden="true"><span id="artLetter">♪</span></div>
+        <div class="now-text">
+          <div class="now-label" id="nowLabel">Ready when you are</div>
+          <div class="now-title" id="nowTitle">Pick an RJ, shuffle the playlist, press start</div>
+          <div class="now-artist" id="nowArtist">&nbsp;</div>
+        </div>
+        <button type="button" class="btn primary" id="startBtn">Start the show</button>
+      </div>
+
+      <div class="progress" id="progress">
+        <div class="progress-fill" id="progressFill"></div>
+        <div class="progress-marks" id="progressMarks"></div>
+      </div>
+      <div class="times"><span id="timeNow">0:00</span><span id="nextUp"></span><span id="timeTotal">0:00</span></div>
+      <button type="button" class="nudge" id="nudge" hidden><span class="nudge-icon" aria-hidden="true">⏩</span><span><strong id="nudgeText"></strong><span class="nudge-sub" id="nudgeSub">Don't want to wait? Jump to just before it.</span></span><span class="go" id="nudgeGo">Jump to it ›</span></button>
+
+      <div class="caption" id="caption" aria-live="polite">
+        <div class="caption-head">
+          <div class="caption-who" id="captionWho"></div>
+          <button type="button" class="skip-rj" id="skipBtn" hidden>Skip the RJ ›</button>
+        </div>
+        <div class="caption-line" id="captionLine">The RJ's lines show up here as he says them.</div>
+      </div>
+
+      <div class="controls">
+        <div class="segmented" role="radiogroup" aria-label="Mode">
+          <button type="button" role="radio" aria-checked="true" data-mode="normal" class="seg active">Normal</button>
+          <button type="button" role="radio" aria-checked="false" data-mode="jump" class="seg">Jump</button>
+        </div>
+        <button type="button" class="btn ghost icon" id="prevBtn" aria-label="Previous song" title="Previous song" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 5 9 12l10 7z"/></svg>
+        </button>
+        <button type="button" class="btn ghost" id="pauseBtn" disabled>Pause</button>
+        <button type="button" class="btn ghost icon" id="nextBtn" aria-label="Next song" title="Next song" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 5l10 7-10 7z"/></svg>
+        </button>
+      </div>
+      <p class="mode-help" id="modeHelp">Normal plays the show as it would air.</p>
+    </section>
+
+    <!-- RJ picker + playlist -->
+    <section class="card side" aria-label="Show setup">
+      <h2>Your RJ</h2>
+      <div class="hosts" id="hosts" role="radiogroup" aria-label="RJ"></div>
+
+      <div class="playlist-head">
+        <h2>Playlist</h2>
+        <button type="button" class="btn small" id="shuffleBtn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+          Shuffle
+        </button>
+      </div>
+      <p class="hint" id="playlistHint">Drag to reorder. The RJ works with whatever order you pick.</p>
+      <ol class="playlist" id="playlist"></ol>
+    </section>
+
+    <!-- Director's notes -->
+    <section class="card notes" aria-label="Director's notes">
+      <div class="notes-head">
+        <h2>Director's notes</h2>
+        <span class="notes-sub">What the AI decided for each song, and why</span>
+      </div>
+      <div class="notes-list" id="notes">
+        <div class="empty">
+          <p>For every song, an AI <strong>program director</strong> reads the timed lyrics and decides what the RJ does:
+            a talk break that lands exactly as the next song's vocals start, a quick line over a chorus, a station ID,
+            or nothing at all, plus how long he talks and what about.</p>
+          <p>The RJ (Claude) writes the line in his own persona, a local voice model (Kokoro) speaks it, and your browser
+            mixes it over the music. Each song's moments are prepared while the song before it plays.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>Built by Tarun Khare · Agentic LLM director · Kokoro TTS · LRCLIB timed lyrics · Web Audio</span>
+    <span class="foot-note">A personal project. Songs belong to their artists.</span>
+  </footer>
+
+  <div class="overlay" id="warmup" hidden>
+    <div class="overlay-card">
+      <div class="spinner" aria-hidden="true"></div>
+      <div>
+        <strong>Warming up the studio</strong>
+        <p>Waking the server and loading the voice model. This takes a few seconds the first time.</p>
+      </div>
+    </div>
+  </div>
+
+  <dialog class="how" id="howDialog">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <h2>How it works</h2>
+    <p class="how-intro">For every song, four steps run one after another: <strong>decide → write → voice → mix</strong>.</p>
+    <ol class="steps">
+      <li>
+        <div class="step-title">Decide <span>the program director</span></div>
+        <p>An LLM based program director (Claude Sonnet 5.5) looks at the song and decides
+          what the RJ should do: a talk break, a quick line over the music, a station ID, or nothing at all. It also
+          decides how long the RJ talks, what about, and exactly when, and returns this as a structured plan.</p>
+        <p class="step-tech">It uses timed lyrics (LRCLIB) to know when the singing starts and stops, and code checks the timing.</p>
+      </li>
+      <li>
+        <div class="step-title">Write <span>the RJ</span></div>
+        <p>The LLM then writes the actual line, using a system prompt with the persona of the host you picked. It
+          talks to you, the listener, and keeps a memory of the show so it doesn't repeat itself.</p>
+      </li>
+      <li>
+        <div class="step-title">Voice <span>text to speech</span></div>
+        <p>Kokoro, an open-source voice model with 82M parameters, turns the text into speech. It runs on the
+          server's CPU in a Python (FastAPI) backend, and each host has their own voice, speed and pitch.</p>
+      </li>
+      <li>
+        <div class="step-title">Mix <span>your browser</span></div>
+        <p>Your browser mixes the voice into the music with the Web Audio API. It lowers the music while the RJ
+          talks, and a limiter stops the sound from clipping. In a talk break, the timing is set from the voice
+          clip's real length, so the RJ's last word lands right as the next song's singing begins.</p>
+      </li>
+    </ol>
+    <p class="how-note"><strong>One song ahead:</strong> while you listen to a song, all four steps are already running
+      for the next one, so the show never has to wait.</p>
+    <p class="muted">The same director and RJ code also runs a Spotify version on a PC and a native Android app (Kotlin).</p>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+{
+ "brief": {
+  "kind": "drop_in",
+  "length": "standard",
+  "angle": "the first time you speak in this show: say hello and welcome the listener in",
+  "entry": null,
+  "outro_s": null,
+  "extra": null,
+  "why": "First song of the show: the host says hello over it, then it plays straight into the next one."
+ },
+ "drop": {
+  "moment": "The 'Oh I, oh I, oh I, oh I' groove after the chorus in the second round, a steady vamp that rolls on for about 35 seconds, with the verse and chorus already behind it.",
+  "reason": "It's a repeating, rhythmic vamp with no story to follow and no big lyric moment, so there's room to talk over it. The first time through (around 70s) is too early for a first hello, and the 'be my baby' stretch is also workable, but this one lets the groove go round once before I come in. I'll wait until the second pass of the vamp and finish well before the next section.",
+  "drop_in": true,
+  "moment_start_seconds": 150,
+  "moment_end_seconds": 168,
+  "start_seconds": 153,
+  "line": "Well hello, and welcome in, friend. Pull up a seat, it's just you and me. This is Midnight Amp, ninety-eight point eight. Loud after dark. Now keep your hands on the wheel and your phone in the glovebox.",
+  "plan_s": 4.294203000026755,
+  "speech": 11.392,
+  "claude_start": 153,
+  "timing_note": "",
+  "instrumental": false
+ },
+ "seconds": 11.392,
+ "writer": {
+  "lines_said": 2,
+  "station_ids_given": 1,
+  "taglines_used": 1
+ }
+}

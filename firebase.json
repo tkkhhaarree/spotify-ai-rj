@@ -1,0 +1,7 @@
+{
+  "hosting": {
+    "site": "ai-rj-demo",
+    "public": "web/static",
+    "ignore": ["**/.*"]
+  }
+}

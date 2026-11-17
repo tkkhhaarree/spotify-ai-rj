@@ -48,8 +48,8 @@ def _env(host: str, name: str, default: str) -> str:
 
 
 def _model(host: str) -> str:
-    """RJ_<HOST>_MODEL if set, else RJ_MODEL, else Opus."""
-    return _env(host, "MODEL", os.environ.get("RJ_MODEL", "claude-opus-5-5"))
+    """RJ_<HOST>_MODEL if set, else RJ_MODEL, else Sonnet."""
+    return _env(host, "MODEL", os.environ.get("RJ_MODEL", "claude-sonnet-5-5"))
 
 
 def _idents(name: str, spoken: str, t: tuple[str, ...], lines: list[str]) -> tuple[str, ...]:

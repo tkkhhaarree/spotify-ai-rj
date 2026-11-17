@@ -1,0 +1,31 @@
+{
+ "brief": {
+  "kind": "drop_in",
+  "length": "standard",
+  "angle": "the first time you speak in this show: say hello and welcome the listener in",
+  "entry": null,
+  "outro_s": null,
+  "extra": null,
+  "why": "First song of the show: the host says hello over it, then it plays straight into the next one."
+ },
+ "drop": {
+  "moment": "The instrumental groove after the second 'I'm the bad guy' and 'Duh' stretch, where the minimal bass vamp rolls on with no vocals, from about 2:02 to 2:14.",
+  "reason": "It's a steady bass-driven vamp after a chorus, with no lyrics to talk over and no big moment being missed. It's well before the final stretch, and a 14-second line fits if I start a few seconds in. The window is short at about 12 seconds, so I keep the line near the lower end of the length, finishing before the vocals return.",
+  "drop_in": true,
+  "moment_start_seconds": 122.7,
+  "moment_end_seconds": 134.5,
+  "start_seconds": 125.2,
+  "line": "Hello you, welcome in, I'm Roxy, one woman, zero chill, and a headset I definitely didn't steal. This is Neon one-oh-one point five, after-hours pop. Get comfy.",
+  "plan_s": 4.6292911999626085,
+  "speech": 9.394833333333333,
+  "claude_start": 124.5,
+  "timing_note": "moved later to let the moment land",
+  "instrumental": false
+ },
+ "seconds": 9.394833333333333,
+ "writer": {
+  "lines_said": 2,
+  "station_ids_given": 1,
+  "taglines_used": 1
+ }
+}

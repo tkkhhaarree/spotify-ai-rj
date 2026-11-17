@@ -6,3 +6,7 @@ models/
 samples/
 logs/
 cache/
+demo/music/
+
+# Firebase deploy cache
+.firebase/

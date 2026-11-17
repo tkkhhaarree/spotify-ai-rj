@@ -1,0 +1,31 @@
+{
+ "brief": {
+  "kind": "drop_in",
+  "length": "standard",
+  "angle": "the first time you speak in this show: say hello and welcome the listener in",
+  "entry": null,
+  "outro_s": null,
+  "extra": null,
+  "why": "First song of the show: the host says hello over it, then it plays straight into the next one."
+ },
+ "drop": {
+  "moment": "The instrumental-free stretch where the final chorus rolls around again, the song settling into its repeating closing run before the last bars.",
+  "reason": "Verses and the big chorus are off limits, so the final chorus going round again is the best spot. It repeats, so I can let it go round once and talk over the middle without stepping on the story. It also ends well before the closing stretch, which is saved for the break between songs.",
+  "drop_in": true,
+  "moment_start_seconds": 126.4,
+  "moment_end_seconds": 173.6,
+  "start_seconds": 135.0,
+  "line": "Well hello, and welcome in, my friend, glad you pulled up. Your boy Big Smoke is on the mic, and I got you for a while. This one is from a Scottish kid who took over the whole world in 2018. Low and slow, all night long, one-oh-four point seven. Lowrider.",
+  "plan_s": 4.258158399956301,
+  "speech": 14.032583333333333,
+  "claude_start": 135.0,
+  "timing_note": "",
+  "instrumental": false
+ },
+ "seconds": 14.032583333333333,
+ "writer": {
+  "lines_said": 2,
+  "station_ids_given": 1,
+  "taglines_used": 1
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "brief": {
+  "kind": "drop_in",
+  "length": "standard",
+  "angle": "the first time you speak in this show: say hello and welcome the listener in",
+  "entry": null,
+  "outro_s": null,
+  "extra": null,
+  "why": "First song of the show: the host says hello over it, then it plays straight into the next one."
+ },
+ "drop": {
+  "moment": "The final run of the chorus after the bridge, where the 'day bleeds into nightfall' section goes around again with the full band and big vocals, followed by the last repeat.",
+  "reason": "This is a repeating chorus coming round a second and third time, so it's not the first big hit, and people are already settled in. It's loud enough to talk over without stepping on a quiet, emotional verse. I come in a few seconds after it starts and finish well before the last stretch.",
+  "drop_in": true,
+  "moment_start_seconds": 129.0,
+  "moment_end_seconds": 163.0,
+  "start_seconds": 135.0,
+  "line": "Hello, you, and welcome in. I'm Roxy, your slightly overexcited host with a very full heart and an empty tea mug. Settle down, you're exactly where you should be. This is Neon one-oh-one point five. After-hours pop.",
+  "plan_s": 3.808275599963963,
+  "speech": 11.897416666666667,
+  "claude_start": 135.0,
+  "timing_note": "",
+  "instrumental": false
+ },
+ "seconds": 11.897416666666667,
+ "writer": {
+  "lines_said": 2,
+  "station_ids_given": 1,
+  "taglines_used": 1
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "brief": {
+  "kind": "drop_in",
+  "length": "standard",
+  "angle": "the first time you speak in this show: say hello and welcome the listener in",
+  "entry": null,
+  "outro_s": null,
+  "extra": null,
+  "why": "First song of the show: the host says hello over it, then it plays straight into the next one."
+ },
+ "drop": {
+  "moment": "The second-verse-to-chorus section is done and the 'oh-ooh' groove after the last 'Last things last' verse rolls around at 2:26 to 2:41, a vamp-like section where the song breathes before the final build.",
+  "reason": "This is the repeating 'oh-ooh' outro-style vamp after the second chorus, a short breather before the last chorus run, so it's a good place to talk over lightly, and it's long enough (about 15 seconds) to fit a welcome and station ID without stepping on a big chorus or the song's end.",
+  "drop_in": true,
+  "moment_start_seconds": 146,
+  "moment_end_seconds": 161,
+  "start_seconds": 148.5,
+  "line": "Hello, you, and welcome in! I'm Roxy, one part sparkle, two parts chaos, and I'll be keeping you company. Stay exactly where you are, the snacks can wait. This is Neon one-oh-one point five. After-hours pop.",
+  "plan_s": 3.8344299000455067,
+  "speech": 11.63075,
+  "claude_start": 148,
+  "timing_note": "moved later to let the moment land",
+  "instrumental": false
+ },
+ "seconds": 11.63075,
+ "writer": {
+  "lines_said": 2,
+  "station_ids_given": 1,
+  "taglines_used": 1
+ }
+}

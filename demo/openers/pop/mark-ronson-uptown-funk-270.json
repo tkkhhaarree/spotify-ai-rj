@@ -1,0 +1,31 @@
+{
+ "brief": {
+  "kind": "drop_in",
+  "length": "standard",
+  "angle": "the first time you speak in this show: say hello and welcome the listener in",
+  "entry": null,
+  "outro_s": null,
+  "extra": null,
+  "why": "First song of the show: the host says hello over it, then it plays straight into the next one."
+ },
+ "drop": {
+  "moment": "The instrumental groove break after the second chorus, with the band vamping and the 'don't believe me, just watch' call-and-response going round, from about 2:22 to 2:50.",
+  "reason": "It's a groove after a big chorus with no story to follow, so talking over it won't step on anything important. Nearly two minutes remain afterward, and I can let the vamp go round once before coming in, then finish before the next section.",
+  "drop_in": true,
+  "moment_start_seconds": 142.8,
+  "moment_end_seconds": 170.9,
+  "start_seconds": 148.5,
+  "line": "Hello, you, and welcome in! I'm Roxy, your slightly overexcited host with a hairbrush microphone and zero regrets. You've just landed on Neon one-oh-one point five. After-hours pop. Stay put, get comfy, and let me look after you.",
+  "plan_s": 4.218706000014208,
+  "speech": 12.923041666666666,
+  "claude_start": 148.5,
+  "timing_note": "",
+  "instrumental": false
+ },
+ "seconds": 12.923041666666666,
+ "writer": {
+  "lines_said": 2,
+  "station_ids_given": 1,
+  "taglines_used": 1
+ }
+}

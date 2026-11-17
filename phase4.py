@@ -115,7 +115,7 @@ def plan_drop_in(sp, writer: RJWriter, voice: RJVoice, track: dict, progress: fl
     duration = track["duration_ms"] / 1000
     lines, status = lyrics.fetch(track["name"], track["artists"][0]["name"], track["album"]["name"], duration, track["id"])
     queue = None
-    if after_ids is None or after is None:
+    if after_ids is None or (after is None and sp is not None):  # (no sp: the web demo gives both; last song: no after)
         queue = [t for t in sp.queue().get("queue", []) if t and t.get("type") == "track"]
     after = after or (queue[0] if queue else None)
     after_ids = after_ids if after_ids is not None else [t["id"] for t in queue or []]

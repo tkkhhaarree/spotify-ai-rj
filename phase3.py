@@ -23,7 +23,6 @@ import os
 import sys
 import time
 
-import sounddevice as sd
 import spotipy
 from dotenv import load_dotenv
 
@@ -132,6 +131,7 @@ def on_air(sp, voice: RJVoice, prepared: dict, playback: dict, already_changed: 
         while voice_end - time.monotonic() > overlap:
             now = time.monotonic()
             if skip_pressed():  # the listener doesn't want this one: stop talking, on to the next song
+                import sounddevice as sd  # only here: a server has no sound card
                 sd.stop()
                 print("   (skipped)")
                 voice_end = now

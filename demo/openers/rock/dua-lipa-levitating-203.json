@@ -1,0 +1,31 @@
+{
+ "brief": {
+  "kind": "drop_in",
+  "length": "standard",
+  "angle": "the first time you speak in this show: say hello and welcome the listener in",
+  "entry": null,
+  "outro_s": null,
+  "extra": null,
+  "why": "First song of the show: the host says hello over it, then it plays straight into the next one."
+ },
+ "drop": {
+  "moment": "The groove after the second chorus: the 'fly away with me tonight' vamp with the 'yeah' chant, a repeating hook running from about 1:47 to 2:04, which gives room to talk over.",
+  "reason": "It's a repeating, call-and-response style vamp rather than a verse or a first chorus, and it lasts long enough to let it go round once before I come in. It's also well before the final stretch, so I can say hello, welcome the listener and slot in the station ID without stepping on anything important.",
+  "drop_in": true,
+  "moment_start_seconds": 107.7,
+  "moment_end_seconds": 123.6,
+  "start_seconds": 112.0,
+  "line": "Well hello there, and welcome in. Pull up a seat, there's room on the dashboard. You're tuned to Midnight Amp, ninety-eight point eight, Loud after dark. I'm RJ Mike, and it's just you and me now.",
+  "plan_s": 3.6048676999052987,
+  "speech": 11.093333333333334,
+  "claude_start": 112.0,
+  "timing_note": "",
+  "instrumental": false
+ },
+ "seconds": 11.093333333333334,
+ "writer": {
+  "lines_said": 2,
+  "station_ids_given": 1,
+  "taglines_used": 1
+ }
+}

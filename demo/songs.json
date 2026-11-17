@@ -1,0 +1,86 @@
+[
+  {
+    "file": "Mark Ronson - Uptown Funk.mp3",
+    "title": "Uptown Funk",
+    "artist": "Mark Ronson",
+    "featuring": [
+      "Bruno Mars"
+    ],
+    "album": "Uptown Special",
+    "year": "2014"
+  },
+  {
+    "file": "Ed Sheeran - Shape of You.mp3",
+    "title": "Shape of You",
+    "artist": "Ed Sheeran",
+    "featuring": [],
+    "album": "÷ (Divide)",
+    "year": "2017"
+  },
+  {
+    "file": "Luis Fonsi - Despacito.mp3",
+    "title": "Despacito",
+    "artist": "Luis Fonsi",
+    "featuring": [
+      "Daddy Yankee"
+    ],
+    "album": "Vida",
+    "year": "2017"
+  },
+  {
+    "file": "Imagine Dragons - Believer.mp3",
+    "title": "Believer",
+    "artist": "Imagine Dragons",
+    "featuring": [],
+    "album": "Evolve",
+    "year": "2017"
+  },
+  {
+    "file": "Lewis Capaldi - Someone You Loved.mp3",
+    "title": "Someone You Loved",
+    "artist": "Lewis Capaldi",
+    "featuring": [],
+    "album": "Divinely Uninspired to a Hellish Extent",
+    "year": "2018"
+  },
+  {
+    "file": "Post Malone - Circles.mp3",
+    "title": "Circles",
+    "artist": "Post Malone",
+    "featuring": [],
+    "album": "Hollywood's Bleeding",
+    "year": "2019"
+  },
+  {
+    "file": "Billie Eilish - bad guy.mp3",
+    "title": "bad guy",
+    "artist": "Billie Eilish",
+    "featuring": [],
+    "album": "When We All Fall Asleep, Where Do We Go?",
+    "year": "2019"
+  },
+  {
+    "file": "The Weeknd - Blinding Lights.mp3",
+    "title": "Blinding Lights",
+    "artist": "The Weeknd",
+    "featuring": [],
+    "album": "After Hours",
+    "year": "2019"
+  },
+  {
+    "file": "Harry Styles - As It Was.mp3",
+    "title": "As It Was",
+    "artist": "Harry Styles",
+    "featuring": [],
+    "album": "Harry's House",
+    "year": "2022"
+  },
+  {
+    "file": "Dua Lipa - Levitating.mp3",
+    "title": "Levitating",
+    "artist": "Dua Lipa",
+    "featuring": [],
+    "album": "Future Nostalgia",
+    "year": "2020"
+  }
+]

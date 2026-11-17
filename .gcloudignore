@@ -1,0 +1,13 @@
+# What `gcloud run deploy --source .` leaves out of the upload (it replaces .gitignore for gcloud).
+.git/
+.gitignore
+.env
+.venv/
+**/__pycache__/
+android/
+logs/
+samples/
+docs/
+audio/news/
+models/kokoro-v1.0.fp16.onnx
+models/kokoro-v1.0.int8.onnx

@@ -1,0 +1,31 @@
+{
+ "brief": {
+  "kind": "drop_in",
+  "length": "standard",
+  "angle": "the first time you speak in this show: say hello and welcome the listener in",
+  "entry": null,
+  "outro_s": null,
+  "extra": null,
+  "why": "First song of the show: the host says hello over it, then it plays straight into the next one."
+ },
+ "drop": {
+  "moment": "The instrumental vocal-free groove after the second chorus run, where the 'fly away with me' section rides out and the song settles into a danceable vamp before the final stretch.",
+  "reason": "The repeating groove section around 1:47 to 2:03 is a vamp that can take a voice over it without stepping on a verse or the big chorus. It lets me welcome the listener in, drop the station ID, and then hand the groove back.",
+  "drop_in": true,
+  "moment_start_seconds": 107.7,
+  "moment_end_seconds": 125.9,
+  "start_seconds": 111.0,
+  "line": "Well hello there, and welcome in, my friend. Your boy Big Smoke is glad you pulled up on Lowrider one-oh-four point seven. Dua Lipa keeping it smooth and floating on Future Nostalgia, two thousand twenty. Low and slow, all night long.",
+  "plan_s": 4.26525669998955,
+  "speech": 13.108125,
+  "claude_start": 111.0,
+  "timing_note": "",
+  "instrumental": false
+ },
+ "seconds": 13.108125,
+ "writer": {
+  "lines_said": 2,
+  "station_ids_given": 1,
+  "taglines_used": 1
+ }
+}

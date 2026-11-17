@@ -1,0 +1,31 @@
+{
+ "brief": {
+  "kind": "drop_in",
+  "length": "standard",
+  "angle": "the first time you speak in this show: say hello and welcome the listener in",
+  "entry": null,
+  "outro_s": null,
+  "extra": null,
+  "why": "First song of the show: the host says hello over it, then it plays straight into the next one."
+ },
+ "drop": {
+  "moment": "The groove after the second chorus: the 'As it was' refrain rolls round again at about 1:55 to 2:04, a steady driving pulse with the full band locked in before the bridge.",
+  "reason": "It's a repeating refrain over a steady groove, not a verse, not the first chorus hit, and well clear of the final stretch. I come in after it has gone round once and finish before the bridge begins.",
+  "drop_in": true,
+  "moment_start_seconds": 115.0,
+  "moment_end_seconds": 124.0,
+  "start_seconds": 117.5,
+  "line": "Well hello, and welcome in, friend. Pull up a seat, there's plenty of road left. You're tuned to Midnight Amp, ninety-eight point eight, Loud after dark. I'm RJ Mike, and it's just you and me.",
+  "plan_s": 3.6247311000479385,
+  "speech": 10.965333333333334,
+  "claude_start": 116.5,
+  "timing_note": "moved later to let the moment land; runs 4.5s past the moment",
+  "instrumental": false
+ },
+ "seconds": 10.965333333333334,
+ "writer": {
+  "lines_said": 2,
+  "station_ids_given": 1,
+  "taglines_used": 1
+ }
+}
