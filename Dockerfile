@@ -10,7 +10,7 @@ ARG KOKORO=kokoro-v1.0.onnx
 COPY models/${KOKORO} models/voices-v1.0.bin models/
 ENV RJ_KOKORO_MODEL=${KOKORO}
 
-# Code, songs, made-ahead openers, jingles and the lyrics already fetched.
+# Code, songs, made-ahead intros, jingles and the lyrics already fetched.
 COPY phase2.py phase3.py phase4.py ./
 COPY rj/ rj/
 COPY web/ web/

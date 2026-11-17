@@ -205,7 +205,11 @@ h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.01em; }
 .playlist-head { display: flex; justify-content: space-between; align-items: center; }
 .playlist-head h2 { margin: 0; }
 .hint { color: var(--faint); font-size: 0.82rem; margin: 6px 0 12px; }
-.playlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.playlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; position: relative; }
+/* Past 10 songs the list scrolls (its height is set in app.js); the rows keep clear of the scroll bar. */
+.playlist[style*="max-height"] { overflow-y: auto; padding-right: 6px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
+.playlist::-webkit-scrollbar { width: 6px; }
+.playlist::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 3px; }
 .song {
   display: grid; grid-template-columns: 22px 28px minmax(0, 1fr) auto; align-items: center; gap: 10px;
   padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.035); border: 1px solid transparent;

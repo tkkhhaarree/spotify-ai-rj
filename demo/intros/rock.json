@@ -1,0 +1,107 @@
+[
+ {
+  "song_id": "mark-ronson-uptown-funk-270",
+  "song": "Mark Ronson - Uptown Funk",
+  "vocals_at_s": 16.98,
+  "target_s": 19,
+  "line": "Hello, you, and welcome in. Pull up a seat, it's just the two of us and ninety-eight point eight. Loud after dark. We're opening with a little Mark Ronson and Bruno Mars, a modern one that sounds like it grew up on James Brown records. Seatbelts on, here's Uptown Funk."
+ },
+ {
+  "song_id": "ed-sheeran-shape-of-you-233",
+  "song": "Ed Sheeran - Shape of You",
+  "vocals_at_s": 9.69,
+  "target_s": 13.69,
+  "line": "Hello, you, and welcome in. Make yourself comfortable, there's no dress code and nobody's checking. We're starting with Ed Sheeran, one man, a loop pedal and a guitar, building a whole dance floor out of nothing. Here's Shape of You."
+ },
+ {
+  "song_id": "luis-fonsi-despacito-228",
+  "song": "Luis Fonsi - Despacito",
+  "vocals_at_s": 11.92,
+  "target_s": 15.92,
+  "line": "Hello, you, and welcome in. Grab a comfortable spot, the road's wide open and nobody's rushing us. We're starting with a little slow-rolling Latin heat from Luis Fonsi and Daddy Yankee, proof that a song doesn't need to hurry to get everywhere. Here's Despacito."
+ },
+ {
+  "song_id": "imagine-dragons-believer-202",
+  "song": "Imagine Dragons - Believer",
+  "vocals_at_s": 7.81,
+  "target_s": 13,
+  "line": "Well hello, and welcome in. Settle down, kick your boots off, the road's all yours and I'm just the voice in the passenger seat. First up, Imagine Dragons, a band that turns pain into thunder and sells it back to us on a stadium budget. Here's Believer."
+ },
+ {
+  "song_id": "lewis-capaldi-someone-you-loved-182",
+  "song": "Lewis Capaldi - Someone You Loved",
+  "vocals_at_s": 9.08,
+  "target_s": 13.08,
+  "line": "Well, hello there, and welcome in. Leave the worries by the door, they'll keep. Lewis Capaldi opens things up, a big Scottish voice that sounds like it's been through a breakup and kept the receipt. This is Someone You Loved."
+ },
+ {
+  "song_id": "post-malone-circles-215",
+  "song": "Post Malone - Circles",
+  "vocals_at_s": 25,
+  "target_s": null,
+  "line": "Hello, and welcome in. Slide the seat back, the dashboard's yours and the windows are down in spirit. Post Malone opens the show, a guy with face tattoos and a voice made of warm honey and bad decisions, singing about going round and round. Here's Circles."
+ },
+ {
+  "song_id": "billie-eilish-bad-guy-194",
+  "song": "Billie Eilish - bad guy",
+  "vocals_at_s": 14.35,
+  "target_s": 18.35,
+  "line": "Well, look who wandered in. Glad you did. Pull the chair up close, the signal's strong and the company's better. First song is Billie Eilish, a whisper that ended up louder than most of the guitars I grew up on, and a bassline you feel in your fillings. This is bad guy."
+ },
+ {
+  "song_id": "the-weeknd-blinding-lights-199",
+  "song": "The Weeknd - Blinding Lights",
+  "vocals_at_s": 13.48,
+  "target_s": 17.48,
+  "line": "Well, there you are. Come on in, the engine's warm and the radio's yours. First up is The Weeknd, a man who took an eighties synth sound, polished it till it gleamed, and sent it racing down the highway at full speed. Here's Blinding Lights."
+ },
+ {
+  "song_id": "harry-styles-as-it-was-165",
+  "song": "Harry Styles - As It Was",
+  "vocals_at_s": null,
+  "target_s": null,
+  "line": "Well, there you are. Come on in, the porch light's on and the kettle's low. Harry Styles gets us rolling, a fella who traded boy-band choreography for a proper songwriter's notebook and never looked back. Here's As It Was."
+ },
+ {
+  "song_id": "dua-lipa-levitating-203",
+  "song": "Dua Lipa - Levitating",
+  "vocals_at_s": 9.44,
+  "target_s": 13.44,
+  "line": "Come on in, the dial's set and the seats are warm. The amps stay warm all night. Dua Lipa kicks us off with a disco groove she borrowed from the golden age and polished up for a new crowd, and I respect a good heist. This is Levitating."
+ },
+ {
+  "song_id": "daft-punk-get-lucky-248",
+  "song": "Daft Punk - Get Lucky",
+  "vocals_at_s": 25,
+  "target_s": null,
+  "line": "Loud after dark, and you've found it. Ninety-eight point eight, just you and me and a long stretch of empty road. Open with Daft Punk, two robots who spent years in helmets so nobody could judge their haircuts, with Pharrell and Nile Rodgers keeping the groove honest. This is Get Lucky."
+ },
+ {
+  "song_id": "outkast-hey-ya-235",
+  "song": "OutKast - Hey Ya!",
+  "vocals_at_s": null,
+  "target_s": null,
+  "line": "Hi there, pull up a seat, the road's long and I've got nowhere to be. First up is OutKast, André 3000 in full flight, a song so cheerful you'd never guess it's about a relationship falling apart. Shake it like you mean it. This is Hey Ya!"
+ },
+ {
+  "song_id": "pharrell-williams-happy-232",
+  "song": "Pharrell Williams - Happy",
+  "vocals_at_s": 2.23,
+  "target_s": 13,
+  "line": "Hi, friend, glad you made it. Take your shoes off if you like, the road keeps. We're opening with Pharrell Williams, a man who wore a hat the size of a mountain and made sunshine sound easy. Here's Happy."
+ },
+ {
+  "song_id": "justin-timberlake-can-t-stop-the-feeling-236",
+  "song": "Justin Timberlake - Can't Stop the Feeling!",
+  "vocals_at_s": 7.58,
+  "target_s": 13,
+  "line": "Hi, friend, so glad you tuned in. Grab whatever's closest and settle in, nobody's checking tickets. We start with Justin Timberlake, who made a song so sunny it practically came with its own sunscreen. This is Can't Stop the Feeling."
+ },
+ {
+  "song_id": "walk-the-moon-shut-up-and-dance-198",
+  "song": "Walk the Moon - Shut Up and Dance",
+  "vocals_at_s": 4.91,
+  "target_s": 13,
+  "line": "Hello, friend, glad you found the dial. Settle in, there's no wrong way to sit. We're starting with Walk the Moon, four fellas from Ohio who wrote a song so catchy it works on people who swore they'd never dance. This is Shut Up and Dance."
+ }
+]

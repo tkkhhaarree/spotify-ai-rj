@@ -82,5 +82,48 @@
     "featuring": [],
     "album": "Future Nostalgia",
     "year": "2020"
+  },
+  {
+    "file": "Daft Punk - Get Lucky.mp3",
+    "title": "Get Lucky",
+    "artist": "Daft Punk",
+    "featuring": [
+      "Pharrell Williams",
+      "Nile Rodgers"
+    ],
+    "album": "Random Access Memories",
+    "year": "2013"
+  },
+  {
+    "file": "OutKast - Hey Ya!.mp3",
+    "title": "Hey Ya!",
+    "artist": "OutKast",
+    "featuring": [],
+    "album": "Speakerboxxx/The Love Below",
+    "year": "2003"
+  },
+  {
+    "file": "Pharrell Williams - Happy.mp3",
+    "title": "Happy",
+    "artist": "Pharrell Williams",
+    "featuring": [],
+    "album": "Despicable Me 2",
+    "year": "2013"
+  },
+  {
+    "file": "Justin Timberlake - Can't Stop the Feeling!.mp3",
+    "title": "Can't Stop the Feeling!",
+    "artist": "Justin Timberlake",
+    "featuring": [],
+    "album": "Trolls",
+    "year": "2016"
+  },
+  {
+    "file": "Walk the Moon - Shut Up and Dance.mp3",
+    "title": "Shut Up and Dance",
+    "artist": "Walk the Moon",
+    "featuring": [],
+    "album": "Talking Is Hard",
+    "year": "2014"
   }
 ]

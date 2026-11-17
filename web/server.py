@@ -14,7 +14,7 @@ Environment:
     RJ_DEMO_SHOWS_PER_DAY  shows allowed per day, all visitors together (default 40)
     RJ_DEMO_SHOWS_PER_IP   shows allowed per visitor per day (default 6)
     RJ_DEMO_ORIGINS        allowed web page origins, comma-separated (default: any)
-    RJ_DEMO_OPENERS        the first song's moments, made ahead by web/make_openers.py (default demo/openers)
+    RJ_DEMO_INTROS         the show-opening intros, made ahead by web/make_intros.py (default demo/intros)
 """
 
 import io
@@ -44,7 +44,7 @@ from pydantic import BaseModel  # noqa: E402
 
 import phase4  # noqa: E402
 from rj import hosts, lyrics  # noqa: E402
-from rj.director import TITLE_PLAY_EVERY, Director  # noqa: E402
+from rj.director import Director  # noqa: E402
 from rj.format_clock import FormatClock, Lengths  # noqa: E402
 from rj.voice import MODEL_DIR, RJVoice  # noqa: E402
 from rj.writer import RJWriter  # noqa: E402
@@ -155,18 +155,18 @@ def _store(audio, sr: int) -> dict:
     return _keep(buf.getvalue(), frames / sr)
 
 
-# ── Openers: the first song's moments, made ahead (web/make_openers.py) ───────
-# Any song can come first (the playlist shuffles), so there's one per host and song: the director's brief (a
-# drop-in, or a station ID with a drop-in before it, so nothing depends on which song follows) and the voiced
-# drop-in. The show then starts with its first moment ready instead of waiting on Claude and the voice.
+# ── Intros: the show's first words, made ahead (web/make_intros.py) ───────────
+# Any song can come first (the playlist shuffles), so there's one per host and song: the RJ says hello before
+# the song and talks over its intro, landing on its vocals. A show starts with it ready instead of waiting on
+# Claude and the voice; the rest of that song is the director's, like any other.
 
-OPENERS_DIR = os.environ.get("RJ_DEMO_OPENERS", "demo/openers")
+INTROS_DIR = os.environ.get("RJ_DEMO_INTROS", "demo/intros")
 
 
-def _load_openers() -> dict[tuple[str, str], tuple[dict, bytes]]:
+def _load_intros() -> dict[tuple[str, str], tuple[dict, bytes]]:
     out = {}
     for host_key in HOST_KEYS:
-        folder = os.path.join(OPENERS_DIR, host_key)
+        folder = os.path.join(INTROS_DIR, host_key)
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
             song_id = name[:-5]
             mp3 = os.path.join(folder, song_id + ".mp3")
@@ -176,19 +176,7 @@ def _load_openers() -> dict[tuple[str, str], tuple[dict, bytes]]:
     return out
 
 
-OPENERS = _load_openers()
-
-
-def _adopt_brief(director: Director, track: dict, queue: list[dict], brief: dict) -> dict:
-    """Take a brief made ahead as this show's decision: the same bookkeeping as Director.decide."""
-    brief = json.loads(json.dumps(brief))
-    director.clock.take(brief["kind"])
-    director.lengths.note(brief["length"], brief["kind"])
-    director.played = (director.played + [track["id"]])[-lyrics.NEIGHBOURS:]
-    director.last_extra = bool(brief.get("extra"))
-    director.angle_types = (director.angle_types + brief.get("angle_types", []))[-TITLE_PLAY_EVERY:]
-    director._remember(track, queue[0] if queue else None, brief)
-    return brief
+INTROS = _load_intros()
 
 
 _idents: dict[str, dict] = {}  # per host: voiced idents and jingles, made once
@@ -218,7 +206,6 @@ class Show:
     started: float = field(default_factory=time.time)
     calls: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
-    opener: tuple[str, dict, bytes] | None = None  # (song id, opener, its MP3) once the first song takes one
 
 
 _shows: dict[str, Show] = {}
@@ -294,6 +281,7 @@ def clip(cid: str):
 class StartShow(BaseModel):
     host: str = "pop"
     utc_offset_min: int = 0  # the visitor's clock: minutes ahead of UTC
+    first_song_id: str | None = None  # the song the show opens with: its intro comes with the show
 
 
 @app.post("/api/show")
@@ -319,7 +307,15 @@ def start_show(req: StartShow, request: Request):
                         min_drop_in_s=phase4.DIRECTOR_MIN_DROP_IN_S)
     sid = secrets.token_urlsafe(16)
     _shows[sid] = Show(req.host, writer, director)
-    return {"sid": sid, "host": req.host, "model": MODEL, **station_audio(req.host)}
+    intro = None
+    made = INTROS.get((req.host, req.first_song_id))
+    if made:
+        meta, mp3 = made
+        writer.history.append(meta["line"])
+        writer.lines_said += 1  # it counts toward the time check and station ID rota, like a live line
+        writer.station_ids_given += meta["station_id"]
+        intro = {"line": meta["line"], "intro": meta["vocals_at_s"], **_keep(mp3, meta["seconds"])}
+    return {"sid": sid, "host": req.host, "model": MODEL, "intro": intro, **station_audio(req.host)}
 
 
 class Decide(BaseModel):
@@ -334,10 +330,6 @@ def decide(sid: str, req: Decide):
     show = _show(sid)
     track, queue = _song(req.song_id), [_song(i) for i in req.queue]
     with show.lock:
-        opener = OPENERS.get((show.host_key, req.song_id))
-        if opener and req.progress <= 0 and not show.director.history and not show.writer.history:
-            show.opener = (req.song_id, *opener)
-            return _adopt_brief(show.director, track, queue, opener[0]["brief"])
         return show.director.decide(track, queue, req.progress)
 
 
@@ -357,13 +349,6 @@ def drop_in(sid: str, req: DropIn):
     """A voiced drop-in: where in the song (seconds), the line, and the audio. {"drop_in": false, "reason"} if
     there's no good spot."""
     show = _show(sid)
-    if show.opener and show.opener[0] == req.song_id:
-        _, opener, mp3 = show.opener
-        show.opener = None
-        show.writer.history.append(opener["drop"]["line"])
-        for key, value in opener["writer"].items():  # the line counts toward the station ID and time check rota
-            setattr(show.writer, key, max(getattr(show.writer, key), value))
-        return {**opener["drop"], **_keep(mp3, opener["seconds"])}
     plan = phase4.plan_drop_in(None, show.writer, voice_for(show.host_key), _song(req.song_id), req.progress,
                                req.length, req.angle, _song(req.after_id), req.before_break, req.played,
                                req.after_ids)

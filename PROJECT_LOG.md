@@ -759,6 +759,10 @@ it also writes a brief for each break (code checks every part of it):
   - **Keep-warm:** a Cloud Scheduler ping every 10 minutes. Waking from cold takes 35–55s (loading the voice model), and the logs showed the pings keep it awake almost all the time, at about 3% of Cloud Run's free CPU allowance.
   - **Address:** the page itself is on Firebase Hosting at **https://ai-rj-demo.web.app** (free; the page is 69 KB), calling the Cloud Run server directly. Not through a Firebase rewrite, which would count the songs against Firebase's 360 MB/day free transfer and cut requests off at 60s.
   - **Cost at 10–15 visits a month:** song streaming from Mumbai is about $0.05–0.25 a month (no free egress outside North America); Claude's lines are the main cost.
+- **Web demo: intros and five more songs (Nov 17):**
+  - **Intros:** every show now opens with a pre-voiced intro: the RJ says hello before the first song, which comes in under him so his last word lands on its vocals. There's one per host and song (45), written by the real writer (`web/make_intros.py`) and reviewed before voicing. They replace the old mid-song welcome openers, so the first song's moments are the director's, like any other. Lines made ahead are checked for leaked instructions ("don't mention the station name, I'm told") and time-of-day words.
+  - **Five songs with mid-song hooks:** Get Lucky (radio edit), Hey Ya!, Happy, Can't Stop the Feeling! and Shut Up and Dance, versions matched to LRCLIB lengths. Most of the first ten got talk at the end only. In a dry run all five new songs got a drop-in, though mostly in the last minute: the drop-in guide points at "the final chorus going round again".
+  - **Page:** the playlist scrolls after 10 songs. Firebase served `app.js` with a 1-hour browser cache, so the first test still ran the old page (no intro): the page files are now `no-cache` (revalidated each visit).
 
 ## 8. Learning notes (AI/ML voice)
 

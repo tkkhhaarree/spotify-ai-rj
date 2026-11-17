@@ -10,3 +10,6 @@ demo/music/
 
 # Firebase deploy cache
 .firebase/
+
+# Voiced demo intros (made by web/make_intros.py; deployed, not versioned)
+demo/intros/*/*.mp3

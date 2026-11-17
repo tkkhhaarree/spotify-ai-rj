@@ -38,6 +38,12 @@ PLAYLIST = [
     ("Blinding Lights", "The Weeknd", [], "After Hours", "2019", 200, ["blinding", "lights"]),
     ("As It Was", "Harry Styles", [], "Harry's House", "2022", 167, ["as", "it", "was"]),
     ("Levitating", "Dua Lipa", [], "Future Nostalgia", "2020", 204, ["levitating"]),
+    # Added Nov 17: songs with hooks, chants and grooves mid-song, so drop-ins aren't all near the end.
+    ("Get Lucky", "Daft Punk", ["Pharrell Williams", "Nile Rodgers"], "Random Access Memories", "2013", 248, ["get", "lucky"]),  # radio edit
+    ("Hey Ya!", "OutKast", [], "Speakerboxxx/The Love Below", "2003", 235, ["hey", "ya"]),
+    ("Happy", "Pharrell Williams", [], "Despicable Me 2", "2013", 233, ["happy"]),
+    ("Can't Stop the Feeling!", "Justin Timberlake", [], "Trolls", "2016", 236, ["stop", "feeling"]),
+    ("Shut Up and Dance", "Walk the Moon", [], "Talking Is Hard", "2014", 199, ["shut", "dance"]),
 ]
 
 

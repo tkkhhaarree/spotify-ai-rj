@@ -322,6 +322,17 @@
     renderNotes();
   }
 
+  // The show's first words, made ahead: he says hello before the first song, which starts under him so his last
+  // word lands as its vocals come in (or, if it sings straight away, right after him).
+  async function runIntro(c) {
+    const live = await speak(c, now() + 0.15, c.line, DUCK);
+    (S.plans[0].aired ||= []).push({ line: c.line, what: "Intro, before the song" });
+    const songAt = c.intro ? Math.max(live.end - c.intro, now() + 0.15) : live.end + 0.1;
+    S.next = await startSong(0, songAt);
+    rise(Math.max(live.end + HOLD_S, songAt));
+    renderNotes();
+  }
+
   function quiet(e) { if (e.message !== SUPERSEDED) console.error(e); }
 
   // Previous / next: cut the song and the RJ, start that song from the top. Its moments are reused if they're
@@ -468,7 +479,7 @@
         clearTimeout(slow);
       }
       const offset = -new Date().getTimezoneOffset();
-      const show = await api("/api/show", { host: S.host, utc_offset_min: offset });
+      const show = await api("/api/show", { host: S.host, utc_offset_min: offset, first_song_id: idAt(0) });
       Object.assign(S, { sid: show.sid, idents: show.idents, jingles: show.jingles, idCount: 0, plans: [], i: -1, cur: null, next: null,
         busy: false, holdUntil: 0, timers: [], sources: [], running: true });
       $("warmup").hidden = true;
@@ -477,7 +488,8 @@
       lastLevel = 1;
       setRunning(true);
       pump();  // the first song's decision while it starts playing
-      await startSong(0, now() + 0.1);
+      if (show.intro) await runIntro(show.intro);
+      else await startSong(0, now() + 0.1);
     } catch (e) {
       $("warmup").hidden = true;
       setRunning(false);
@@ -515,7 +527,7 @@
     onAir(false);
     rise(now(), 0.4);
     // A normal link waiting for him to finish: bring the next song in now.
-    if (S.next && S.next.startAt > now() + 0.3 && S.cur) {
+    if (S.next && S.next.startAt > now() + 0.3 && (S.cur || S.next.idx === 0)) {
       try { S.next.src.stop(); } catch (_) {}
       const idx = S.next.idx;
       S.next = null;
@@ -584,8 +596,10 @@
   }
 
   const GRIP = '<svg viewBox="0 0 16 16"><circle cx="5" cy="3" r="1.3"/><circle cx="11" cy="3" r="1.3"/><circle cx="5" cy="8" r="1.3"/><circle cx="11" cy="8" r="1.3"/><circle cx="5" cy="13" r="1.3"/><circle cx="11" cy="13" r="1.3"/></svg>';
+  const PLAYLIST_ROWS = 10;  // rows shown before the list scrolls
   function renderPlaylist() {
     const list = $("playlist");
+    const scrolled = list.scrollTop;  // re-rendering empties the list, which would jump it back to the top
     list.innerHTML = "";
     S.order.forEach((id, idx) => {
       const s = S.songs[id];
@@ -601,6 +615,14 @@
         <span class="d">${mmss(s.duration)}</span>`;
       list.appendChild(li);
     });
+    const rows = list.children;
+    list.style.maxHeight = rows.length > PLAYLIST_ROWS
+      ? `${rows[PLAYLIST_ROWS - 1].offsetTop + rows[PLAYLIST_ROWS - 1].offsetHeight}px` : "";
+    list.scrollTop = scrolled;
+    const now = list.querySelector(".playing");  // keep the playing song in view
+    if (now && (now.offsetTop < list.scrollTop || now.offsetTop + now.offsetHeight > list.scrollTop + list.clientHeight)) {
+      list.scrollTo({ top: now.offsetTop - (list.clientHeight - now.offsetHeight) / 2, behavior: "smooth" });
+    }
   }
 
   function renderMarks() {
